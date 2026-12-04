@@ -1153,6 +1153,10 @@ ${groupRows}
 </div>`;
 }
 
+function isTrialLesson(side){
+return !!side.student && (side.trial === true || String(side.student).includes("体験"));
+}
+
 function seatRowHtml(block, seat, si, dateStr){
 const roster = getDisplayState();
 const teacherOptions = `<option value="">—</option>` + roster.teachers.map(t=>`<option value="${escapeHtml(t.name)}" ${seat.teacher===t.name?"selected":""}>${escapeHtml(t.name)}</option>`).join("");
@@ -1174,12 +1178,13 @@ ${blocked?soloSlashMarkHtml():""}
 <input type="text" class="grade-input js-grade" data-side="${key}" value="${escapeHtml(side.grade)}" placeholder="学年">
 ${blocked?soloSlashMarkHtml():""}
 </div>
-<div class="cell student-cell status-${side.status} js-student-cell${blocked?" solo-blocked":""}" data-side="${key}">
+<div class="cell student-cell status-${side.status} js-student-cell${blocked?" solo-blocked":""}${isTrialLesson(side)?" trial-active":""}" data-side="${key}">
 <select class="student-select js-student" data-side="${key}">${studOpts(side.student)}</select>
 <div class="status-buttons">
 <button type="button" class="js-status ${side.status==='course'?'active course':''}" data-side="${key}" data-status="course">講習</button>
 <button type="button" class="js-status ${side.status==='transfer'?'active transfer':''}" data-side="${key}" data-status="transfer">振替</button>
 <button type="button" class="js-status ${side.status==='absent'?'active absent':''}" data-side="${key}" data-status="absent">欠席</button>
+<button type="button" class="js-trial-toggle${isTrialLesson(side)?" active":""}" data-side="${key}" aria-pressed="${isTrialLesson(side)}">体験授業</button>
 </div>
 ${blocked?soloSlashMarkHtml():""}
 </div>`;
@@ -1346,6 +1351,7 @@ if(t.value === NEW_STUDENT_VALUE){
 const prev = cell.student || "";
 openNewStudentModal((name)=>{
 const ensured = ensureStudentOnRoster(name, { grade: cell.grade, subject: cell.subject });
+if(cell.student !== ensured.name) delete cell.trial;
 cell.student = ensured.name;
 saveState();
 renderTabs();
@@ -1353,9 +1359,16 @@ renderSeatView();
 }, ()=>{ t.value = prev; });
 return;
 }
+if(cell.student !== t.value) delete cell.trial;
 cell.student = t.value;
 if(t.value) ensureStudentOnRoster(t.value, { grade: cell.grade, subject: cell.subject });
 saveState();
+const active = isTrialLesson(cell);
+const studentCell = t.closest(".student-cell");
+const trialButton = studentCell.querySelector(".js-trial-toggle");
+studentCell.classList.toggle("trial-active", active);
+trialButton.classList.toggle("active", active);
+trialButton.setAttribute("aria-pressed", String(active));
 }
 return;
 }
@@ -1415,6 +1428,7 @@ function handleSeatClick(e, block, day){
 const up = e.target.closest(".js-move-up");
 const down = e.target.closest(".js-move-down");
 const status = e.target.closest(".js-status");
+const trialButton = e.target.closest(".js-trial-toggle");
 const delGroup = e.target.closest(".js-del-group");
 const removeG = e.target.closest(".js-remove-gstudent");
 
@@ -1426,6 +1440,16 @@ return;
 if(down){
 const idx = seatRowIndex(down);
 if(idx>-1 && idx<block.seats.length-1){ [block.seats[idx+1], block.seats[idx]] = [block.seats[idx], block.seats[idx+1]]; saveState(); renderSeatView(); }
+return;
+}
+if(trialButton){
+const idx = seatRowIndex(trialButton);
+if(idx < 0) return;
+const side = block.seats[idx][trialButton.dataset.side];
+if(!side.student){ showToast("先に生徒を選択してください。", true); return; }
+if(String(side.student).includes("体験")) return;
+side.trial = !side.trial;
+saveState(); renderSeatView();
 return;
 }
 if(status){
@@ -4944,106 +4968,4 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
   else { try { boot(); } catch(e){} }
 })();
-/* ==========================================================
-   「1対1」の隣に「体験授業」ボタンを追加する。
-   eWebからは取り込めない完全手打ちの項目。
-   その席（生徒名の入っているオブジェクト）自体に
-   trial フラグを持たせて確実に紐づける。
-   押すとボタンが黄色になり、生徒名欄全体（講習・振替・
-   欠席と同じ見た目）も薄い黄色になる。
-   ========================================================== */
-(function(){
-  function currentDate(){
-    var inp = document.querySelector("#view-seat input[type=\"date\"]");
-    return inp ? inp.value : "";
-  }
-  function blockIndexOf(blockEl){
-    var all = document.querySelectorAll("#view-seat .lesson-block"), i;
-    for (i = 0; i < all.length; i++) if (all[i] === blockEl) return i;
-    return -1;
-  }
-  function seatIndexOf(rowEl, blockEl){
-    var all = blockEl.querySelectorAll(".seat-row-wrap"), i;
-    for (i = 0; i < all.length; i++) if (all[i] === rowEl) return i;
-    return -1;
-  }
-  function locateTrial(cell){
-    var sel = cell.querySelector("select");
-    var side = sel ? sel.getAttribute("data-side") : null;
-    var row = cell.closest(".seat-row-wrap");
-    var blockEl = row ? row.closest(".lesson-block") : null;
-    if (!row || !blockEl || !side) return null;
-    var bIdx = blockIndexOf(blockEl);
-    var sIdx = seatIndexOf(row, blockEl);
-    if (bIdx < 0 || sIdx < 0) return null;
-    return { bIdx: bIdx, sIdx: sIdx, side: side };
-  }
-  function getTrialSeatSide(loc){
-    var date = currentDate();
-    if (!date) return null;
-    var raw = null;
-    try { raw = JSON.parse(STORAGE.getItem("seat-table-v1")); } catch(e){ return null; }
-    if (!raw || !raw.days || !raw.days[date]) return null;
-    var blocks = raw.days[date].blocks || raw.days[date];
-    var block = blocks[loc.bIdx];
-    if (!block || !block.seats || !block.seats[loc.sIdx]) return null;
-    var seat = block.seats[loc.sIdx];
-    if (!seat[loc.side]) return null;
-    return { raw: raw, date: date, seat: seat, side: loc.side };
-  }
-  function trialIsActive(cell){
-    var loc = locateTrial(cell);
-    if (!loc) return false;
-    var found = getTrialSeatSide(loc);
-    return !!(found && found.seat[found.side].trial);
-  }
-  function trialToggle(cell){
-    var loc = locateTrial(cell);
-    if (!loc) return;
-    var found = getTrialSeatSide(loc);
-    if (!found){ window.alert("先に生徒を選択してください。"); return; }
-    found.seat[found.side].trial = !found.seat[found.side].trial;
-    try { STORAGE.setItem("seat-table-v1", JSON.stringify(found.raw)); } catch(e){}
-  }
-  function updateTrialUI(btn, cell){
-    var active = trialIsActive(cell);
-    btn.classList.toggle("active", active);
-    cell.classList.toggle("trial-active", active);
-  }
-  function injectTrial(){
-    var cells = document.querySelectorAll("#view-seat .student-cell"), i;
-    for (i = 0; i < cells.length; i++){
-      var cell = cells[i];
-      var bar = cell.querySelector(".status-buttons");
-      if (!bar) continue;
-      var btn = bar.querySelector(".js-trial-toggle");
-      if (!btn){
-        btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "js-trial-toggle";
-        btn.textContent = "体験授業";
-        btn.addEventListener("click", function(ev){
-          var c = ev.currentTarget.closest(".student-cell");
-          if (!c) return;
-          trialToggle(c);
-          updateTrialUI(ev.currentTarget, c);
-        });
-        bar.appendChild(btn);
-      }
-      updateTrialUI(btn, cell);
-    }
-  }
-  function bootTrial(){
-    try { injectTrial(); } catch(e){}
-    var target = document.querySelector("#view-seat") || document.body;
-    try {
-      var obs = new MutationObserver(function(){ try { injectTrial(); } catch(e){} });
-      obs.observe(target, { childList: true, subtree: true });
-    } catch(e){}
-    setInterval(function(){ try { injectTrial(); } catch(e){} }, 1500);
-  }
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootTrial);
-  else { try { bootTrial(); } catch(e){} }
-})();
-
 if (document.readyState !== "loading") init();
