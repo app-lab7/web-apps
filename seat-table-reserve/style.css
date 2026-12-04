@@ -646,7 +646,8 @@ box-shadow: inset 4px 0 0 #2e8b57;
 position: relative;
 }
 #view-seat .student-cell.status-course::after,
-#view-seat .student-cell.status-transfer::after{
+#view-seat .student-cell.status-transfer::after,
+#view-seat .student-cell.trial-active::after{
 position: absolute;
 top: 4px;
 right: 6px;
@@ -669,8 +670,13 @@ background: #fdf7f6 !important;
 box-shadow: inset 4px 0 0 #c0392b;
 }
 #view-seat .student-cell.trial-active{
+position: relative;
 background: #fffdf3 !important;
 box-shadow: inset 4px 0 0 #d4a017;
+}
+#view-seat .student-cell.trial-active::after{
+content: "体";
+color: #795b00;
 }
 #view-seat .student-cell:has(.js-solo-toggle.active):not(.status-course):not(.status-transfer):not(.status-absent){
 background: #faf6fc !important;
@@ -1004,7 +1010,12 @@ position:relative;
 content:"振"; position:absolute; right:0.6mm; top:0;
 font-size:7pt; font-weight:700; color:#1b5e34; line-height:1.1;
 }
-/* 欠席の生徒は印刷では名前を出さない（席は空けて残す） */
+.student-cell.trial-active{ position:relative; }
+.student-cell.trial-active::after{
+content:"体"; position:absolute; right:0.6mm; top:0;
+font-size:7pt; font-weight:700; color:#795b00; line-height:1.1;
+}
+ /* 欠席の生徒は印刷では名前を出さない（席は空けて残す） */
 .student-cell.status-absent select,
 .student-cell.status-absent input{ visibility:hidden !important; }
 .student-cell.status-absent{ background:#fbe6e3 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; border-left:1.4pt dashed #c0392b; }
