@@ -60,6 +60,37 @@
   window.__seatStorageOverride = scoped(window.localStorage);
   window.__seatSessionStorageOverride = scoped(window.sessionStorage);
   window.__seatClassroomId = "seat-table-classroom-1";
+  const settingsVersionKey = "seat-table-obu-print-defaults-v1";
+  const local = window.__seatStorageOverride;
+  try {
+    if (local.getItem(settingsVersionKey) !== "1") {
+      const stateKey = "seat-table-v1";
+      const saved = JSON.parse(local.getItem(stateKey) || "{}") || {};
+      saved.printSettings = {
+        ...saved.printSettings,
+        subjectSize: 14.5,
+        studentSize: 13,
+        gradeSize: 8.5
+      };
+      local.setItem(stateKey, JSON.stringify(saved));
+
+      const displaySettings = {
+        "seat-table-paper": "landscape",
+        "seat-table-print-look": "1",
+        "seat-table-print-stretch-x": "1",
+        "seat-table-print-stretch-y": "1",
+        "seat-table-print-scale": "1.35",
+        "seat-table-print-row-h": "9",
+        "seat-table-print-panel-open": "1"
+      };
+      for (const [key, value] of Object.entries(displaySettings)) {
+        local.setItem(key, value);
+      }
+      local.setItem(settingsVersionKey, "1");
+    }
+  } catch (error) {
+    console.warn("大府柊山校の印刷設定を初期化できませんでした。", error);
+  }
 })();
 </script>
 <section class="reserve-lock" aria-labelledby="lock-title">
