@@ -530,6 +530,8 @@
   }
   .inline-native-video { max-width: 100%; min-height: 180px; object-fit: contain; }
   .inline-native-video.video-ratio-ready { min-height: 0; }
+  .inline-pip-btn { display: block; width: fit-content; margin: 8px 0 0 auto; }
+  .inline-pip-btn[hidden] { display: none; }
   .inline-twivideo-player.portrait { width: min(100%, 410px); aspect-ratio: 9 / 16; margin-inline: auto; }
   .duration-badge { position:absolute; right:8px; top:8px; z-index:2; padding:3px 6px; border-radius:6px; background:rgba(0,0,0,.72); color:#fff; font-size:11px; font-weight:700; }
   .player-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 12px; }
@@ -707,6 +709,7 @@
       <button type="button" data-player-position="bottom">下</button>
     </div>
     <iframe class="player-frame" id="player-frame" title="YouTube プレーヤー" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    <button class="cover-btn inline-pip-btn" id="player-pip-help" type="button">小窓の使い方</button>
     <h2 class="player-title" id="player-title"></h2>
     <p class="player-meta" id="player-meta"></p>
     <div class="player-actions">
@@ -968,14 +971,14 @@
   }
   function formatDuration(seconds) { seconds = Math.round(Number(seconds) || 0); var h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60), s = seconds % 60; return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(s).padStart(2,"0"); }
 
-  function showToast(msg) {
+  function showToast(msg, duration) {
     var t = document.getElementById("toast");
     t.textContent = msg;
     t.classList.add("show");
     clearTimeout(showToast._timer);
     showToast._timer = setTimeout(function () {
       t.classList.remove("show");
-    }, 1800);
+    }, duration || 1800);
   }
 
   function receiveBookmarkletFrame() {
@@ -1092,6 +1095,7 @@
     preview.parentNode.replaceChild(createInlineYouTubePlayer(item, startTime), preview);
     var button = rendered.querySelector(".player-btn");
     if (button) button.textContent = "停止";
+    updateInlinePictureInPictureButton(rendered);
     return true;
   }
 
@@ -1109,6 +1113,7 @@
     frame.parentNode.replaceChild(image, frame);
     var button = rendered.querySelector(".player-btn");
     if (button) button.textContent = "再生";
+    updateInlinePictureInPictureButton(rendered);
     return true;
   }
 
@@ -1136,6 +1141,58 @@
     render();
   }
 
+  function supportsWebKitPictureInPicture(video) {
+    return typeof video.webkitSetPresentationMode === "function" &&
+      typeof video.webkitSupportsPresentationMode === "function" &&
+      video.webkitSupportsPresentationMode("picture-in-picture");
+  }
+
+  function supportsStandardPictureInPicture(video) {
+    return document.pictureInPictureEnabled && typeof video.requestPictureInPicture === "function";
+  }
+
+  function updateInlinePictureInPictureButton(item) {
+    var button = item.querySelector(".inline-pip-btn");
+    if (!button) return;
+    var media = item.querySelector(".inline-player");
+    button.hidden = !media;
+    button.disabled = false;
+    button.textContent = "小窓の使い方";
+    if (!(media instanceof HTMLVideoElement)) return;
+
+    button.disabled = media.readyState < 1;
+    if (button.disabled || supportsWebKitPictureInPicture(media) || supportsStandardPictureInPicture(media)) {
+      button.textContent = document.pictureInPictureElement === media ||
+        media.webkitPresentationMode === "picture-in-picture" ? "小窓を閉じる" : "小窓で再生";
+    }
+  }
+
+  function showPictureInPictureHelp() {
+    showToast("動画を全画面にして、小窓アイコンが表示されたらタップしてください", 5000);
+  }
+
+  async function toggleInlinePictureInPicture(event) {
+    var button = event.target.closest(".inline-pip-btn");
+    if (!button) return;
+    var video = button.closest(".item").querySelector(".inline-native-video");
+    if (!video || (!supportsWebKitPictureInPicture(video) && !supportsStandardPictureInPicture(video))) {
+      showPictureInPictureHelp();
+      return;
+    }
+
+    try {
+      if (supportsWebKitPictureInPicture(video)) {
+        video.webkitSetPresentationMode(video.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
+      } else if (document.pictureInPictureElement === video) {
+        await document.exitPictureInPicture();
+      } else {
+        await video.requestPictureInPicture();
+      }
+    } catch (error) {
+      showToast("小窓を開けませんでした。再生を始めてからもう一度お試しください", 5000);
+    }
+  }
+
   function fitInlineNativeVideo(video) {
     var width = Number(video.videoWidth) || 0;
     var height = Number(video.videoHeight) || 0;
@@ -1152,7 +1209,15 @@
   function prepareInlineNativeVideo(video) {
     if (video.getAttribute("data-inline-prepared") === "true") return;
     video.setAttribute("data-inline-prepared", "true");
+    function updatePictureInPictureButton() {
+      var item = video.closest(".item");
+      if (item) updateInlinePictureInPictureButton(item);
+    }
+    ["enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged"].forEach(function (eventName) {
+      video.addEventListener(eventName, updatePictureInPictureButton);
+    });
     function prepare() {
+      updatePictureInPictureButton();
       inlineTwivideoReady[video.getAttribute("data-inline-id")] = true;
       var start = Number(video.getAttribute("data-inline-start")) || 0;
       fitInlineNativeVideo(video);
@@ -1687,6 +1752,7 @@
         (viewMode === "large" && isYouTubeShort ? '<span class="shorts-badge">Shorts</span>' : "") +
         (viewMode === "large" && it.duration ? '<span class="duration-badge">' + formatDuration(it.duration) + '</span>' : "") +
         previewHtml +
+        (isPlayable ? '<button class="cover-btn inline-pip-btn" type="button" hidden>小窓の使い方</button>' : "") +
         '<div class="item-top">' +
         '<div style="flex:1; min-width:0;">' +
         (selectionMode ? '<input class="select-check" type="checkbox" data-select-id="' + it.id + '"' + (selectedIds[it.id] ? " checked" : "") + ' aria-label="このデータを選択">' : "") +
@@ -1771,6 +1837,7 @@
       if (video.readyState >= 1) showFrame();
     });
 
+    Array.prototype.forEach.call(list.querySelectorAll(".item"), updateInlinePictureInPictureButton);
     Array.prototype.forEach.call(list.querySelectorAll(".inline-native-video"), prepareInlineNativeVideo);
 
     Array.prototype.forEach.call(list.querySelectorAll(".twivideo-aspect-btn"), function (btn) {
@@ -1930,6 +1997,8 @@
   document.getElementById("edit-modal").addEventListener("click", function (e) {
     if (e.target.id === "edit-modal") closeEditModal();
   });
+  document.getElementById("list").addEventListener("click", toggleInlinePictureInPicture);
+  document.getElementById("player-pip-help").addEventListener("click", showPictureInPictureHelp);
   document.getElementById("player-close").addEventListener("click", closePlayer);
   Array.prototype.forEach.call(document.querySelectorAll("[data-player-position]"), function (button) {
     button.addEventListener("click", function () { setPlayerPosition(button.getAttribute("data-player-position")); });
