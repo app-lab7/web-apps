@@ -761,8 +761,6 @@
   var playerPosition = localStorage.getItem(PLAYER_POSITION_KEY) || "bottom";
   var inlinePlayers = {};
   var inlineTwivideoSources = {};
-  var inlineTwivideoFallbacks = {};
-  var inlineTwivideoReady = {};
   var inlineAudioId = null;
   var inlineMultiAudio = localStorage.getItem(INLINE_MULTI_AUDIO_KEY) === "true";
 
@@ -941,6 +939,24 @@
   function getTwivideoPlaybackUrl(url) {
     var id = getTwivideoId(url);
     return id ? "https://twivideo.net/api/video.php?id=" + encodeURIComponent(id) : url;
+  }
+
+  function isDirectXVideoUrl(url) {
+    try {
+      var parsed = new URL(url);
+      return parsed.protocol === "https:" && parsed.hostname === "video.twimg.com" &&
+        /\.mp4$/i.test(parsed.pathname);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function getDirectXVideoSource(item) {
+    if (isDirectXVideoUrl(item.url)) return item.url;
+    if (isDirectXVideoUrl(item.videoFrameUrl) && (isXUrl(item.url || "") || isTwivideoPlayableUrl(item.url))) {
+      return item.videoFrameUrl;
+    }
+    return "";
   }
 
   function getCloudinaryFrame(videoUrl, seconds) {
@@ -1125,17 +1141,10 @@
       syncInlinePlayerAudio();
       return;
     }
-    if (item && isTwivideoPlayableUrl(item.url)) {
-      inlineTwivideoSources[id] = getTwivideoPlaybackUrl(item.url);
-      delete inlineTwivideoFallbacks[id];
-      delete inlineTwivideoReady[id];
-      setTimeout(function () {
-        if (Object.prototype.hasOwnProperty.call(inlinePlayers, id) && !inlineTwivideoReady[id]) {
-          delete inlineTwivideoSources[id];
-          inlineTwivideoFallbacks[id] = true;
-          render();
-        }
-      }, 5000);
+    if (item) {
+      var source = getDirectXVideoSource(item);
+      if (!source && isTwivideoPlayableUrl(item.url)) source = getTwivideoPlaybackUrl(item.url);
+      if (source) inlineTwivideoSources[id] = source;
     }
     if (viewMode !== "large") { viewMode = "large"; saveViewMode(); }
     render();
@@ -1161,7 +1170,11 @@
     if (!(media instanceof HTMLVideoElement)) return;
 
     button.disabled = media.readyState < 1;
-    if (button.disabled || supportsWebKitPictureInPicture(media) || supportsStandardPictureInPicture(media)) {
+    if (button.disabled) {
+      button.textContent = "動画を読み込み中…";
+      return;
+    }
+    if (supportsWebKitPictureInPicture(media) || supportsStandardPictureInPicture(media)) {
       button.textContent = document.pictureInPictureElement === media ||
         media.webkitPresentationMode === "picture-in-picture" ? "小窓を閉じる" : "小窓で再生";
     }
@@ -1174,18 +1187,34 @@
   async function toggleInlinePictureInPicture(event) {
     var button = event.target.closest(".inline-pip-btn");
     if (!button) return;
-    var video = button.closest(".item").querySelector(".inline-native-video");
+    var item = button.closest(".item");
+    var video = item.querySelector(".inline-native-video");
     if (!video || (!supportsWebKitPictureInPicture(video) && !supportsStandardPictureInPicture(video))) {
+      if (item.querySelector(".inline-twivideo-player")) {
+        showToast("直接再生できなかったため、埋め込みの全画面表示で小窓アイコンを確認してください", 6000);
+        return;
+      }
       showPictureInPictureHelp();
       return;
     }
 
     try {
       if (supportsWebKitPictureInPicture(video)) {
-        video.webkitSetPresentationMode(video.webkitPresentationMode === "picture-in-picture" ? "inline" : "picture-in-picture");
+        if (video.webkitPresentationMode === "picture-in-picture") {
+          video.webkitSetPresentationMode("inline");
+          return;
+        }
+        if (video.paused) video.play().catch(function () {});
+        video.webkitSetPresentationMode("picture-in-picture");
+        setTimeout(function () {
+          if (video.isConnected && video.webkitPresentationMode !== "picture-in-picture") {
+            showToast("小窓に切り替わりませんでした。動画を全画面にして、小窓アイコンを確認してください", 6000);
+          }
+        }, 1200);
       } else if (document.pictureInPictureElement === video) {
         await document.exitPictureInPicture();
       } else {
+        if (video.paused) video.play().catch(function () {});
         await video.requestPictureInPicture();
       }
     } catch (error) {
@@ -1218,7 +1247,6 @@
     });
     function prepare() {
       updatePictureInPictureButton();
-      inlineTwivideoReady[video.getAttribute("data-inline-id")] = true;
       var start = Number(video.getAttribute("data-inline-start")) || 0;
       fitInlineNativeVideo(video);
       if (start > 0) {
@@ -1226,24 +1254,34 @@
       }
       video.play().catch(function () {});
     }
-    video.addEventListener("loadedmetadata", prepare, { once: true });
-    video.addEventListener("error", function () {
+    function fallback() {
       var id = video.getAttribute("data-inline-id");
-      if (Object.prototype.hasOwnProperty.call(inlinePlayers, id)) {
-        delete inlineTwivideoSources[id];
-        inlineTwivideoFallbacks[id] = true;
+      var item = items.find(function (candidate) { return candidate.id === id; });
+      var source = video.getAttribute("src");
+      if (!video.isConnected || !item || inlineTwivideoSources[id] !== source) return;
+      if (isTwivideoPlayableUrl(item.url)) {
+        var providerSource = getTwivideoPlaybackUrl(item.url);
+        if (source !== providerSource) inlineTwivideoSources[id] = providerSource;
+        else delete inlineTwivideoSources[id];
         render();
+        return;
       }
-    }, { once: true });
-    if (video.readyState >= 1) prepare();
+      stopInline(id);
+      showToast("保存されている動画を読み込めませんでした。元のリンクは引き続き開けます", 6000);
+    }
+    video.addEventListener("loadedmetadata", prepare, { once: true });
+    video.addEventListener("error", fallback, { once: true });
+    if (video.error) setTimeout(fallback, 0);
+    else if (video.readyState >= 1) prepare();
+    else setTimeout(function () {
+      if (video.readyState < 1) fallback();
+    }, 15000);
   }
 
   function stopInline(id) {
     var item = items.find(function (candidate) { return candidate.id === id; });
     delete inlinePlayers[id];
     delete inlineTwivideoSources[id];
-    delete inlineTwivideoFallbacks[id];
-    delete inlineTwivideoReady[id];
     if (inlineAudioId === id) inlineAudioId = null;
     if (item && isYouTubeUrl(item.url) && removeInlineYouTubePlayer(id)) {
       syncInlinePlayerAudio();
@@ -1723,7 +1761,8 @@
       var isYouTube = isYouTubeUrl(it.url);
       var isYouTubeShort = isYouTubeShortUrl(it.url);
       var isTwivideo = isTwivideoPlayableUrl(it.url);
-      var isPlayable = isYouTube || isTwivideo;
+      var directXSource = getDirectXVideoSource(it);
+      var isPlayable = isYouTube || isTwivideo || !!directXSource;
       var isInline = isPlayable && Object.prototype.hasOwnProperty.call(inlinePlayers, it.id);
       var previewHtml = viewMode === "large" ? (isInline
         ? (isYouTube
@@ -1778,6 +1817,7 @@
         '<button class="icon-btn favorite-btn">' + (it.favorite ? '★' : '☆') + '</button>' +
         (isPlayable ? '<button class="icon-btn player-btn">' + (isInline ? '停止' : '再生') + '</button>' : "") +
         (isTwivideo ? '<button class="icon-btn twivideo-aspect-btn">' + (it.twivideoPortrait ? '横表示' : '縦表示') + '</button>' : "") +
+        (isXUrl(it.url) && directXSource ? '<a class="icon-btn" href="' + escapeHtml(it.url) + '" target="_blank" rel="noopener noreferrer">元の投稿</a>' : "") +
         (!isPlayable ? '<button class="icon-btn viewer-btn">アプリ内で開く</button>' : "") +
         '<button class="icon-btn cover-btn-trigger">表紙を設定</button>' +
         '<button class="icon-btn edit-btn">編集</button>' +
@@ -1793,8 +1833,9 @@
       var id = owner && owner.getAttribute("data-id");
       var item = items.find(function (candidate) { return candidate.id === id; });
       var isActive = id && Object.prototype.hasOwnProperty.call(inlinePlayers, id);
-      var keepFallback = !inlineTwivideoFallbacks[id] || media.classList.contains("inline-twivideo-player");
-      if (isActive && keepFallback && item && !isYouTubeUrl(item.url)) activeMedia[id] = media;
+      var source = inlineTwivideoSources[id];
+      var sameSource = source ? media.getAttribute("src") === source : media.classList.contains("inline-twivideo-player");
+      if (isActive && sameSource && item && !isYouTubeUrl(item.url)) activeMedia[id] = media;
     });
     list.innerHTML = html;
     Object.keys(activeMedia).forEach(function (id) {
