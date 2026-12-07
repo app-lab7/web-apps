@@ -37,6 +37,13 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .kanji-catalog{margin:12px 0;padding:11px;border:1px solid #cbd9ed;border-radius:8px;background:#f2f6fb}
 .kanji-catalog summary{font-weight:700;color:#233e70}
 .kanji-catalog .grid{margin-top:10px}
+.goal-list{list-style:none;padding:0;margin:8px 0 14px}
+.goal-list li{border-top:1px solid #e0e7f0;padding:8px 0}
+.goal-list li .check{align-items:flex-start;margin:0}
+.goal-list li input{flex:none}
+.goal-list .goal{white-space:pre-wrap;overflow-wrap:anywhere}
+.goal-done{color:#246144}
+.goal-teacher{margin-bottom:12px}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -159,15 +166,17 @@ function inviteUrl(member) {
   url.searchParams.set('invite',member.id);
   return url.href;
 }
-function showQR(parent, member) {
-  const url = inviteUrl(member);
+function showQR(parent,member,goalSecret) {
+  const linkUrl = new URL(inviteUrl(member));
+  linkUrl.hash = 'goal='+goalSecret;
+  const url = linkUrl.href;
   const link = el('a','マイページを開く');
   link.href = url;
   link.target = '_blank';
   link.rel = 'noopener';
   const qr = el('div','','qr');
   if (window.QRCode) new QRCode(qr,{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});
-  parent.append(el('p','このリンクを生徒本人に渡してください。QRからログインせずに開けます。','muted'),qr,el('br'),link,el('br'),button('リンクをコピー',async () => {
+  parent.append(el('p','宿題・問題・目標共有が使える専用QRです。生徒本人に渡してください。','muted'),qr,el('br'),link,el('br'),button('リンクをコピー',async () => {
     try { await navigator.clipboard.writeText(url); return 'リンクをコピーしました。'; }
     catch {
       const field = el('input');
@@ -637,7 +646,7 @@ function drawMembers(roster,members,classId,latestHomework) {
     if (refreshing || studentsHidden()) return;
     refreshing = true;
     try {
-      const progress = await checked(db.rpc('kokugo_roster_progress',{
+      const progress = await checked(db.rpc('kokugo_roster_progress_with_goals',{
         p_class:classId,p_notice:latestHomework?.id ?? null
       }));
       if (!roster.isConnected) return;
@@ -683,16 +692,48 @@ function memberCard(member,latestHomework) {
   const badges = el('span','','member-progress');
   const homeworkBadge = el('span','','badge');
   const dailyBadge = el('span','','badge');
+  const goalBadge = el('span','','badge');
   function updateProgress(progress) {
     homeworkBadge.textContent = '宿題 '+(latestHomework ? (progress ? (progress.homework_done ? '完了' : '未完了') : '確認中') : '登録なし');
     dailyBadge.textContent = '今日の問題 '+(progress ? (progress.daily_done ? '完了' : '未完了') : '確認中');
     homeworkBadge.classList.toggle('ok',Boolean(progress?.homework_done));
     dailyBadge.classList.toggle('ok',Boolean(progress?.daily_done));
+    goalBadge.textContent = !progress ? '目標 確認中' : progress.goal_count ? '目標 '+progress.goals_done+'/'+progress.goal_count+' 達成' : '目標 未登録';
+    goalBadge.classList.toggle('ok',Boolean(progress?.goal_count && progress.goals_done === progress.goal_count));
   }
-  badges.append(homeworkBadge,dailyBadge);
+  badges.append(homeworkBadge,dailyBadge,goalBadge);
   summary.append(el('span',member.label,'member-name'),badges);
   const content = el('div','','member-content');
-  showQR(content,member);
+  const goalsPanel = el('div','','goal-teacher');
+  const goalList = el('ul','','goal-list');
+  const update = button('目標の表示を更新',() => loadGoals(),'secondary');
+  goalsPanel.append(el('h3','生徒の目標'),goalList,update);
+  const qrPanel = el('div');
+  content.append(goalsPanel,qrPanel);
+  let loadingGoals = false;
+  async function loadGoals() {
+    if (loadingGoals) return;
+    loadingGoals = true;
+    try {
+      const rows = await checked(db.from('kokugo_student_goals').select('goal,done').eq('member_id',member.id).order('created_at').order('id'));
+      goalList.replaceChildren();
+      if (!rows.length) goalList.append(el('li','目標はまだ登録されていません。','muted'));
+      for (const row of rows) {
+        const item = el('li');
+        item.append(el('strong',row.done ? '達成済み' : '未達成',row.done ? 'goal-done' : 'muted'),el('div',row.goal,'goal'));
+        goalList.append(item);
+      }
+    } catch {
+      goalList.replaceChildren(el('li','目標を取得できませんでした。「目標の表示を更新」で再試行できます。','muted'));
+    } finally { loadingGoals = false; }
+  }
+  const issue = button('目標共有付きの生徒用QRを表示',async () => {
+    const secret = await checked(db.rpc('kokugo_issue_goal_link',{p_member:member.id}));
+    if (!secret) alertUser('専用QRを取得できませんでした。');
+    qrPanel.replaceChildren();
+    showQR(qrPanel,member,secret);
+  },'secondary');
+  qrPanel.append(issue);
   content.append(button('マイページを削除',async () => {
     if (!window.confirm(member.label+' の国語マイページを削除し、配布済みQRを無効にしますか？')) return;
     await checked(db.from('kokugo_members').delete().eq('id',member.id).eq('class_id',member.class_id).select('id').single());
@@ -702,6 +743,7 @@ function memberCard(member,latestHomework) {
   card.append(summary,content);
   card.addEventListener('toggle',() => {
     if (!card.open || !card.parentElement) return;
+    loadGoals();
     for (const sibling of card.parentElement.children) {
       if (sibling !== card) sibling.open = false;
     }
@@ -1467,6 +1509,89 @@ async function shareHomework(noticeId,done) {
     return shared;
   } catch { return false; }
 }
+function buildStudentGoals(parent) {
+  const panel = el('section');
+  parent.append(panel);
+  const secret = new URLSearchParams(location.hash.slice(1)).get('goal');
+  if (!secret || !/^[0-9a-f]{64}$/.test(secret)) {
+    panel.append(el('p','目標を追加・共有するには、先生から新しい専用QRを受け取ってください。'));
+    return async () => {};
+  }
+  const identity = {p_member:studentPageKey,p_secret:secret};
+  let loaded = false;
+  let loading = false;
+  return async function load() {
+    if (loaded || loading) return;
+    loading = true;
+    panel.replaceChildren(el('p','目標を読み込み中…','muted'));
+    try {
+      const goals = await checked(db.rpc('kokugo_read_shared_goals',identity));
+      if (!Array.isArray(goals)) {
+        panel.replaceChildren(el('p','目標共有のリンクが無効です。先生に新しい専用QRを確認してください。'));
+        loaded = true;
+        return;
+      }
+      panel.replaceChildren(el('p','追加した目標と達成状況は、先生も確認できます。','muted'));
+      const list = el('ul','','goal-list');
+      panel.append(list);
+      function drawGoal(goal) {
+        const item = el('li');
+        const label = el('label','','check');
+        const check = el('input');
+        check.type = 'checkbox';
+        function update() {
+          check.checked = goal.done;
+          item.classList.toggle('goal-done',goal.done);
+          state.textContent = goal.done ? '達成済み' : '未達成';
+        }
+        const text = el('span',goal.goal,'goal');
+        const state = el('span','','badge');
+        label.append(check,text,state);
+        item.append(label);
+        list.append(item);
+        check.onchange = () => {
+          const done = check.checked;
+          if (busy) { check.checked = goal.done; return; }
+          run(async () => {
+            try {
+              const saved = await checked(db.rpc('kokugo_set_shared_goal_done',{...identity,p_goal_id:goal.id,p_done:done}));
+              if (!saved) alertUser('目標の達成状況を保存できませんでした。');
+              goal.done = done;
+              return done ? '目標を達成済みにしました。' : '達成済みのチェックを外しました。';
+            } finally { update(); }
+          });
+        };
+        update();
+      }
+      if (!goals.length) list.append(el('li','目標はまだありません。','muted'));
+      else goals.forEach(drawGoal);
+      const oldGoal = readDevice('goal')?.trim();
+      let pending;
+      const {node,save} = form(panel,'目標を追加',async values => {
+        const goal = values.goal.trim();
+        if (!goal) alertUser('目標を入力してください。');
+        if (pending?.goal !== goal) pending = {id:crypto.randomUUID(),goal,done:false};
+        const added = await checked(db.rpc('kokugo_add_shared_goal',{...identity,p_id:pending.id,p_goal:goal}));
+        if (!added) alertUser('目標を追加できませんでした。専用QRを確認してください。');
+        if (!goals.length) list.replaceChildren();
+        goals.push(pending);
+        drawGoal(pending);
+        pending = undefined;
+        if (goal === oldGoal) {
+          try { localStorage.removeItem(deviceKey('goal')); } catch {}
+        }
+        field.value = '';
+        return '目標を追加しました。';
+      });
+      const field = input(node,'新しい目標','goal',{max:1000,multiline:true,required:true,
+        value:goals.some(row => row.goal === oldGoal) ? '' : oldGoal});
+      node.append(save);
+      loaded = true;
+    } catch {
+      panel.replaceChildren(el('p','目標を取得できませんでした。','muted'),button('再試行',load,'secondary'));
+    } finally { loading = false; }
+  };
+}
 async function studentPage() {
   if (!studentPageKey) return empty('先生に完了状況を共有するには、生徒専用QRから開いてください。');
   const page = await checked(db.rpc('kokugo_read_mypage',{p_member:studentPageKey}));
@@ -1481,6 +1606,7 @@ async function studentPage() {
   const notices = el('div');
   const questions = el('div');
   const goals = el('div');
+  const loadGoals = buildStudentGoals(goals);
   const tests = el('div');
   const rooms = [
     ['お知らせ',notices],
@@ -1495,6 +1621,7 @@ async function studentPage() {
       const active = roomIndex === index;
       room.hidden = !active;
       navigation.children[roomIndex].setAttribute('aria-pressed',String(active));
+      if (active && room === goals) loadGoals();
     });
   }
   rooms.forEach(([label,room],index) => {
@@ -1509,14 +1636,6 @@ async function studentPage() {
   app.append(navigation,...rooms.map(([,room]) => room));
   showRoom(0);
 
-  const goalSection = el('section');
-  goals.append(goalSection);
-  const {node,save} = form(goalSection,'目標を保存',async values => {
-    saveDevice('goal',values.goal.trim());
-    return 'この端末に目標を保存しました。';
-  });
-  input(node,'自分の目標','goal',{max:1000,multiline:true,value:readDevice('goal')});
-  node.append(save);
   const homework = page.notices.filter(hasHomework);
   notices.append(el('h2','お知らせ'),nextLessonBanner(page.next_lesson_at));
   if (!homework.length) section('公開中の宿題はありません',notices);
