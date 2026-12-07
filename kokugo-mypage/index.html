@@ -167,8 +167,11 @@ function showQR(parent, member) {
 function hasHomework(notice) {
   return Boolean(notice.homework || notice.homework_pdf_index?.length);
 }
+function hasKanjiTest(notice) {
+  return Boolean(notice.kanji || notice.kanji_pdf_name || notice.kanji_pdf_index?.length);
+}
 function hasNoticeContent(notice) {
-  return Boolean(hasHomework(notice) || notice.kanji || notice.kanji_pdf_name);
+  return hasHomework(notice) || hasKanjiTest(notice);
 }
 function addPdfButton(container,label,loadPdf) {
   const open = button(label,async () => {
@@ -198,7 +201,7 @@ function noticeCard(notice,content) {
     ['漢字小テスト','kanji','test','実施日','box kanji']
   ]) {
     if (content && key !== content) continue;
-    if (key === 'homework' ? !hasHomework(notice) : !(notice.kanji || notice.kanji_pdf_name)) continue;
+    if (key === 'homework' ? !hasHomework(notice) : !hasKanjiTest(notice)) continue;
     const item = el('div','',style);
     item.append(el('strong',label));
     if (dateKey && notice[dateKey]) item.append(el('p',dateLabel+' '+dateText(notice[dateKey])));
@@ -207,6 +210,15 @@ function noticeCard(notice,content) {
       for (const pdf of notice.homework_pdf_index || []) {
         const file = el('div');
         addPdfButton(file,pdf.name,() => checked(db.rpc('kokugo_read_homework_pdf',{
+          p_member:teacher ? null : studentPageKey,p_notice:notice.id,p_pdf:pdf.id
+        })));
+        item.append(file);
+      }
+    }
+    if (key === 'kanji') {
+      for (const pdf of notice.kanji_pdf_index || []) {
+        const file = el('div');
+        addPdfButton(file,pdf.name,() => checked(db.rpc('kokugo_read_kanji_pdf_attachment',{
           p_member:teacher ? null : studentPageKey,p_notice:notice.id,p_pdf:pdf.id
         })));
         item.append(file);
@@ -265,7 +277,7 @@ async function teacherPage() {
   setup.fold.querySelector('summary').textContent = 'クラス設定 · '+current.title;
   const [members,notices] = await Promise.all([
     checked(db.from('kokugo_members').select('*').eq('class_id',current.id).order('label')),
-    checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name,homework_pdf_index').eq('class_id',current.id).order('lesson',{ascending:false}))
+    checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name,homework_pdf_index,kanji_pdf_index').eq('class_id',current.id).order('lesson',{ascending:false}))
   ]);
   const tabs = el('nav','','teacher-tabs');
   tabs.setAttribute('aria-label','先生用画面');
@@ -379,46 +391,86 @@ async function encodePdf(pdf) {
     reader.readAsDataURL(pdf);
   });
 }
-function drawNoticeEditor(current,parent) {
-  const editor = teacherFold(parent,draft ? 'お知らせを編集' : 'お知らせを作成',Boolean(draft));
-  editor.fold.id = 'notice-editor';
-  let pendingPdfs = [];
-  const removedPdfs = new Set();
-  const {node,save} = form(editor.body,draft ? '変更を公開' : '公開する',async values => {
-    const row = Object.fromEntries(fields.map(key => [key,values[key].trim()]));
-    const pdf = values.kanjiPdf;
-    if (pdf?.name) {
-      row.kanji_pdf_name = pdf.name.slice(0,180);
-      row.kanji_pdf_data = await encodePdf(pdf);
-    } else if (values.removePdf) {
+function drawPdfEditor(parent,notice,{label,column,index,legacy = false}) {
+  const existing = [...(notice?.[index] || [])];
+  if (legacy && notice?.kanji_pdf_name) {
+    existing.push({id:'legacy',name:notice.kanji_pdf_name});
+  }
+  let pending = [];
+  const removed = new Set();
+  const picker = input(parent,label+'（1ファイル5 MB、合計10 MBまで）',column,{type:'file'});
+  picker.accept = '.pdf,application/pdf';
+  picker.multiple = true;
+  const attachments = el('div');
+  parent.append(attachments);
+  function drawAttachments() {
+    attachments.replaceChildren();
+    for (const pdf of existing) {
+      const remove = input(attachments,pdf.name+' を外す',column+'_remove',{type:'checkbox'});
+      remove.parentElement.classList.add('check');
+      remove.checked = removed.has(pdf.id);
+      remove.onchange = () => {
+        if (remove.checked) removed.add(pdf.id);
+        else removed.delete(pdf.id);
+      };
+    }
+    for (const file of pending) {
+      const line = el('div');
+      line.append(el('span',file.name+' '),button('外す',() => {
+        pending = pending.filter(item => item !== file);
+        drawAttachments();
+      },'secondary'));
+      attachments.append(line);
+    }
+  }
+  picker.onchange = () => {
+    pending.push(...picker.files);
+    picker.value = '';
+    drawAttachments();
+  };
+  drawAttachments();
+
+  return async row => {
+    const queued = [...pending];
+    const excluded = new Set(removed);
+    if (!(queued.length || excluded.size)) return existing.length;
+    const stored = notice
+      ? await checked(db.from('kokugo_notices')
+          .select(legacy ? column+',kanji_pdf_name,kanji_pdf_data' : column).eq('id',notice.id).single())
+      : {};
+    const retained = (stored[column] || []).filter(file => !excluded.has(file.id));
+    if (legacy && stored.kanji_pdf_name && !excluded.has('legacy')) {
+      retained.push({id:crypto.randomUUID(),name:stored.kanji_pdf_name,data:stored.kanji_pdf_data});
+    }
+    const count = retained.length + queued.length;
+    if (count > 10) alertUser(label+'は1件のお知らせにつき10ファイルまでです。');
+    const retainedBytes = retained.reduce((total,{data}) =>
+      total + Math.floor(data.length * 3 / 4) - (data.match(/=+$/)?.[0].length || 0),0);
+    if (retainedBytes + queued.reduce((total,file) => total + file.size,0) > 2 * maxPdfBytes) {
+      alertUser(label+'の合計は10 MB以下にしてください。');
+    }
+    row[column] = retained;
+    for (const file of queued) {
+      row[column].push({id:crypto.randomUUID(),name:file.name.slice(0,180),data:await encodePdf(file)});
+    }
+    if (legacy) {
       row.kanji_pdf_name = null;
       row.kanji_pdf_data = null;
     }
-    const pdfName = Object.hasOwn(row,'kanji_pdf_name') ? row.kanji_pdf_name : draft?.kanji_pdf_name;
-    const queued = [...pendingPdfs];
-    const removed = new Set(removedPdfs);
-    let homeworkPdfCount = draft?.homework_pdf_index?.length ?? 0;
-    if (queued.length || removed.size) {
-      const previous = draft
-        ? (await checked(db.from('kokugo_notices').select('homework_pdfs').eq('id',draft.id).single())).homework_pdfs
-        : [];
-      const retained = previous.filter(file => !removed.has(file.id));
-      homeworkPdfCount = retained.length + queued.length;
-      if (homeworkPdfCount > 10) alertUser('宿題PDFは1件のお知らせにつき10ファイルまでです。');
-      const retainedBytes = retained.reduce((total,{data}) =>
-        total + Math.floor(data.length * 3 / 4) - (data.match(/=+$/)?.[0].length || 0),0);
-      if (retainedBytes + queued.reduce((total,file) => total + file.size,0) > 2 * maxPdfBytes) {
-        alertUser('宿題PDFの合計は10 MB以下にしてください。');
-      }
-      row.homework_pdfs = [...retained];
-      for (const file of queued) {
-        row.homework_pdfs.push({id:crypto.randomUUID(),name:file.name.slice(0,180),data:await encodePdf(file)});
-      }
-    }
+    return count;
+  };
+}
+function drawNoticeEditor(current,parent) {
+  const editor = teacherFold(parent,draft ? 'お知らせを編集' : 'お知らせを作成',Boolean(draft));
+  editor.fold.id = 'notice-editor';
+  const {node,save} = form(editor.body,draft ? '変更を公開' : '公開する',async values => {
+    const row = Object.fromEntries(fields.map(key => [key,values[key].trim()]));
+    const [homeworkPdfCount,kanjiPdfCount] = await Promise.all([saveHomeworkPdfs(row),saveKanjiPdfs(row)]);
     const homeworkPresent = row.homework || homeworkPdfCount;
-    if (!(homeworkPresent || row.kanji || pdfName)) alertUser('宿題、漢字テストの範囲、PDFのいずれかを入力してください。');
+    const kanjiPresent = row.kanji || kanjiPdfCount;
+    if (!(homeworkPresent || kanjiPresent)) alertUser('宿題、漢字テストの範囲、PDFのいずれかを入力してください。');
     row.due = homeworkPresent && row.due ? row.due : null;
-    row.test = (row.kanji || pdfName) && row.test ? row.test : null;
+    row.test = kanjiPresent && row.test ? row.test : null;
     if (draft) await checked(db.from('kokugo_notices').update(row).eq('id',draft.id).select('id').single());
     else await checked(db.from('kokugo_notices').insert({...row,class_id:current.id}));
     draft = null;
@@ -433,44 +485,12 @@ function drawNoticeEditor(current,parent) {
   for (const [label,key,max] of [['宿題の内容','homework',2000],['漢字小テストの範囲','kanji',2000]]) {
     input(node,label,key,{multiline:true,max,value:draft?.[key]});
   }
-  const homeworkFiles = input(node,'宿題PDF（1ファイル5 MB、合計10 MBまで）','homeworkPdfs',{type:'file'});
-  homeworkFiles.accept = '.pdf,application/pdf';
-  homeworkFiles.multiple = true;
-  const attachments = el('div');
-  node.append(attachments);
-  function drawAttachments() {
-    attachments.replaceChildren();
-    for (const pdf of draft?.homework_pdf_index || []) {
-      const remove = input(attachments,pdf.name+' を外す','removeHomeworkPdf',{type:'checkbox'});
-      remove.parentElement.classList.add('check');
-      remove.checked = removedPdfs.has(pdf.id);
-      remove.onchange = () => {
-        if (remove.checked) removedPdfs.add(pdf.id);
-        else removedPdfs.delete(pdf.id);
-      };
-    }
-    for (const file of pendingPdfs) {
-      const line = el('div');
-      line.append(el('span',file.name+' '),button('外す',() => {
-        pendingPdfs = pendingPdfs.filter(item => item !== file);
-        drawAttachments();
-      },'secondary'));
-      attachments.append(line);
-    }
-  }
-  homeworkFiles.onchange = () => {
-    pendingPdfs.push(...homeworkFiles.files);
-    homeworkFiles.value = '';
-    drawAttachments();
-  };
-  drawAttachments();
-  const pdf = input(node,'授業前の漢字テストPDF（5 MBまで）','kanjiPdf',{type:'file'});
-  pdf.accept = '.pdf,application/pdf';
-  if (draft?.kanji_pdf_name) {
-    node.append(el('p','添付中　'+draft.kanji_pdf_name,'muted'));
-    const remove = input(node,'添付PDFを外す','removePdf',{type:'checkbox'});
-    remove.parentElement.classList.add('check');
-  }
+  const saveHomeworkPdfs = drawPdfEditor(node,draft,{
+    label:'宿題PDF',column:'homework_pdfs',index:'homework_pdf_index'
+  });
+  const saveKanjiPdfs = drawPdfEditor(node,draft,{
+    label:'授業前の漢字テストPDF',column:'kanji_pdfs',index:'kanji_pdf_index',legacy:true
+  });
   node.append(save);
   if (draft) node.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
 }
@@ -1119,7 +1139,7 @@ async function studentPage() {
   }
 
   tests.append(el('h2','テスト確認'));
-  const kanjiTests = page.notices.filter(notice => notice.kanji || notice.kanji_pdf_name);
+  const kanjiTests = page.notices.filter(hasKanjiTest);
   if (!kanjiTests.length) section('公開中の漢字テストはありません',tests);
   for (const notice of kanjiTests) tests.append(noticeCard(notice,'kanji'));
   await shareDailyCompletion(japanDate.format(new Date()));
