@@ -20,6 +20,9 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 
 #exam-countdown{padding:12px 15px;background:#e9f0fc;border-color:#cedbf0}#exam-countdown h2,.daily-heading h2{font-size:1.12rem;margin:0}.countdown-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}.countdown-item{background:#fff;border:1px solid #d6deed;border-radius:9px;padding:7px 10px}.countdown-label{font-weight:650;font-size:.87rem}.countdown-number{font-size:clamp(1.3rem,4vw,2rem);font-weight:800;line-height:1.2;margin:1px 0;color:#2c436d}.countdown-item a{font-size:.79rem;color:#435575}
 .daily-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.daily-heading time{font-size:.85rem;color:#435575}.daily-list{margin:8px 0 0;padding-left:25px}.daily-list li{padding:5px 0 8px;border-bottom:1px solid #e3eaf4}.daily-list li:last-child{border-bottom:0;padding-bottom:0}.daily-list h3{font-size:.9rem;color:#2c436d;margin:0}.daily-list p{margin:2px 0}.daily-list .muted{font-size:.85rem}.daily-prompt{font-weight:600}.daily-answer{margin-top:3px}.daily-answer summary{font-size:.86rem;color:#2c436d}.daily-answer-text{color:#244f3b;font-weight:700}.daily-list button[aria-pressed=true]{background:#2c436d;color:#fff}
+.student-rooms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 14px}
+.student-rooms button{width:100%;margin:0;padding:8px 2px;font-size:clamp(.84rem,3.6vw,1rem);white-space:nowrap}
+.student-rooms button[aria-pressed="true"]{background:#2c436d;color:#fff;font-weight:700}
 </style>
 <header><div><p>中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -181,13 +184,14 @@ function openKanjiPdf(notice,container) {
   },'secondary');
   container.append(open);
 }
-function noticeCard(notice) {
+function noticeCard(notice,content) {
   const card = el('article');
   card.append(el('h3',dateText(notice.lesson)+' の授業'));
   for (const [label,key,dateKey,dateLabel,style] of [
     ['宿題','homework','due','提出日','box'],
     ['漢字小テスト','kanji','test','実施日','box kanji']
   ]) {
+    if (content && key !== content) continue;
     if (!notice[key] && !(key === 'kanji' && notice.kanji_pdf_name)) continue;
     const item = el('div','',style);
     item.append(el('strong',label));
@@ -839,7 +843,38 @@ async function studentPage() {
     get('daily-exam').hidden = true;
     return empty('このマイページは開けません。先生にQRを確認してください。');
   }
-  const goalSection = section(page.label+' の目標');
+  const notices = el('div');
+  const questions = el('div');
+  const goals = el('div');
+  const tests = el('div');
+  const rooms = [
+    ['お知らせ',notices],
+    ['問題',questions],
+    ['目標',goals],
+    ['テスト確認',tests]
+  ];
+  const navigation = el('nav','','student-rooms');
+  navigation.setAttribute('aria-label','マイページの部屋');
+  function showRoom(index) {
+    rooms.forEach(([,room],roomIndex) => {
+      const active = roomIndex === index;
+      room.hidden = !active;
+      navigation.children[roomIndex].setAttribute('aria-pressed',String(active));
+    });
+  }
+  rooms.forEach(([label,room],index) => {
+    room.id = 'student-room-'+index;
+    const control = el('button',label,'secondary');
+    control.type = 'button';
+    control.setAttribute('aria-controls',room.id);
+    control.onclick = () => showRoom(index);
+    navigation.append(control);
+  });
+  questions.append(get('daily-exam'));
+  app.append(navigation,...rooms.map(([,room]) => room));
+  showRoom(0);
+
+  const goalSection = section(page.label+' の目標',goals);
   goalSection.append(el('p','目標・宿題の進捗・解答は、このブラウザに保存されます。','muted'));
   const {node,save} = form(goalSection,'目標を保存',async values => {
     saveDevice('goal',values.goal.trim());
@@ -847,10 +882,11 @@ async function studentPage() {
   });
   input(node,'自分の目標','goal',{max:1000,multiline:true,value:readDevice('goal')});
   node.append(save);
-  app.append(el('h2','お知らせ'));
-  if (!page.notices.length) empty('先生が公開したお知らせがここに表示されます。');
-  for (const notice of page.notices) {
-    const card = noticeCard(notice);
+  const homework = page.notices.filter(notice => notice.homework);
+  notices.append(el('h2','お知らせ'));
+  if (!homework.length) section('公開中の宿題はありません',notices);
+  for (const notice of homework) {
+    const card = noticeCard(notice,'homework');
     if (notice.homework) {
       const label = el('label','宿題ができた','check');
       const checkbox = el('input');
@@ -870,8 +906,13 @@ async function studentPage() {
       label.prepend(checkbox);
       card.append(label);
     }
-    app.append(card);
+    notices.append(card);
   }
+
+  tests.append(el('h2','テスト確認'));
+  const kanjiTests = page.notices.filter(notice => notice.kanji || notice.kanji_pdf_name);
+  if (!kanjiTests.length) section('公開中の漢字テストはありません',tests);
+  for (const notice of kanjiTests) tests.append(noticeCard(notice,'kanji'));
 }
 if (!teacher) {
   refreshDaily();
