@@ -27,11 +27,11 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 <p id="status" class="status" role="status" aria-live="polite"></p>
 <section id="login" hidden>
 <h2>ログイン</h2>
-<p>初めて使うときは、メールアドレスとパスワードを入力してアカウントを作成します。</p>
+<p>先生から受け取ったメールアドレスとパスワードでログインしてください。</p>
 <form id="auth">
 <label>メールアドレス<input name="email" type="email" autocomplete="email" required></label>
 <label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
-<button>ログイン</button><button type="button" id="signup" class="secondary">アカウント作成</button>
+<button>ログイン</button>
 </form>
 </section>
 <div id="account" hidden><button class="secondary" id="reload">最新の情報を表示</button><button class="secondary" id="logout">ログアウト</button></div>
@@ -47,7 +47,7 @@ const status = get('status');
 const params = new URLSearchParams(location.search);
 const teacher = params.get('mode') === 'teacher';
 const invite = params.get('invite');
-const fields = ['lesson','due','test','homework','kanji','question','answer'];
+const fields = ['lesson','due','test','homework','kanji'];
 const db = window.supabase?.createClient('https://sqtgtzouaodytpkapmqn.supabase.co','sb_publishable_nJIR_zrTyJArCVLRjlrQfQ__wvnmUag', {
   auth:{storageKey:'kokugo-mypage-auth-v1'}
 });
@@ -147,7 +147,7 @@ function showQR(parent, member) {
   link.rel = 'noopener';
   const qr = el('div','','qr');
   if (window.QRCode) new QRCode(qr,{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});
-  parent.append(el('p','この生徒本人に渡してください。初回ログインでマイページが自動連携されます。','muted'),qr,el('br'),link,el('br'),button('リンクをコピー',async () => {
+  parent.append(el('p','ログイン情報と一緒に、このリンクを生徒本人に渡してください。','muted'),qr,el('br'),link,el('br'),button('リンクをコピー',async () => {
     try { await navigator.clipboard.writeText(url); return 'リンクをコピーしました。'; }
     catch {
       const field = el('input');
@@ -162,19 +162,13 @@ function noticeCard(notice) {
   card.append(el('h3',dateText(notice.lesson)+' の授業'));
   for (const [label,key,dateKey,dateLabel,style] of [
     ['宿題','homework','due','提出日','box'],
-    ['漢字小テスト','kanji','test','実施日','box kanji'],
-    ['今日の問題','question','','','box']
+    ['漢字小テスト','kanji','test','実施日','box kanji']
   ]) {
     if (!notice[key]) continue;
     const item = el('div','',style);
     item.append(el('strong',label));
     if (dateKey && notice[dateKey]) item.append(el('p',dateLabel+' '+dateText(notice[dateKey])));
     item.append(el('p',notice[key]));
-    if (key === 'question' && notice.answer) {
-      const answer = el('details');
-      answer.append(el('summary','解答を見る'),el('p',notice.answer));
-      item.append(answer);
-    }
     card.append(item);
   }
   return card;
@@ -184,8 +178,9 @@ async function render() {
   get('login').hidden = Boolean(user);
   get('account').hidden = !user;
   if (!user) return;
-  if (teacher) await teacherPage();
-  else await studentPage();
+  if (!teacher) return studentPage();
+  if (!(await checked(db.rpc('kokugo_is_teacher')))) return empty('先生用のアカウントでログインしてください。');
+  await teacherPage();
 }
 async function teacherPage() {
   const classes = await checked(db.from('kokugo_classes').select('id,title').order('title'));
@@ -241,24 +236,16 @@ async function teacherPage() {
   activate(teacherTab);
 
   const roster = el('div');
-  const registrationCard = teacherFold(studentsView,'生徒を追加',!members.length).body;
-  const registration = form(registrationCard,'追加',async values => {
-    const label = values.label.trim();
-    if (!label) alertUser('生徒の表示名を入力してください。');
-    await checked(db.from('kokugo_members').insert({label,class_id:current.id}));
-    rosterSearch = '';
-    await render();
-    return '登録しました。生徒カードの「リンク・QR」から配布できます。';
-  });
-  input(registration.node,'生徒の表示名','label',{max:60,required:true});
-  registration.node.append(registration.save);
+  const registrationCard = teacherFold(studentsView,'生徒アカウントを追加',!members.length).body;
+  drawAccountForm(registrationCard,current.id);
   studentsView.append(roster);
   if (members.length) await drawMembers(roster,members,notices);
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
   drawNoticeEditor(current,noticesView);
-  const history = teacherFold(noticesView,'公開中のお知らせ · '+notices.length+'件',!draft).body;
-  for (const notice of notices) {
+  const published = notices.filter(notice => notice.homework || notice.kanji);
+  const history = teacherFold(noticesView,'公開中のお知らせ · '+published.length+'件',!draft).body;
+  for (const notice of published) {
     const saved = teacherFold(history,dateText(notice.lesson)+' の授業');
     const card = noticeCard(notice);
     card.querySelector('h3').remove();
@@ -269,17 +256,16 @@ async function teacherPage() {
     },'secondary'));
     saved.body.append(card);
   }
-  if (!notices.length) history.append(el('p','公開中のお知らせはありません。','muted'));
+  if (!published.length) history.append(el('p','公開中のお知らせはありません。','muted'));
 }
 function drawNoticeEditor(current,parent) {
   const editor = teacherFold(parent,draft ? 'お知らせを編集' : 'お知らせを作成',Boolean(draft));
   editor.fold.id = 'notice-editor';
   const {node,save} = form(editor.body,draft ? '変更を公開' : '公開する',async values => {
     const row = Object.fromEntries(fields.map(key => [key,values[key].trim()]));
-    if (!(row.homework || row.kanji || row.question)) alertUser('宿題・漢字小テスト・今日の問題のいずれかを入力してください。');
+    if (!(row.homework || row.kanji)) alertUser('宿題または漢字小テストの範囲を入力してください。');
     row.due = row.homework && row.due ? row.due : null;
     row.test = row.kanji && row.test ? row.test : null;
-    if (!row.question) row.answer = '';
     if (draft) await checked(db.from('kokugo_notices').update(row).eq('id',draft.id).select('id').single());
     else await checked(db.from('kokugo_notices').insert({...row,class_id:current.id}));
     draft = null;
@@ -291,11 +277,31 @@ function drawNoticeEditor(current,parent) {
   for (const [label,key] of [['授業日','lesson'],['宿題の提出日','due'],['漢字小テストの実施日','test']]) {
     input(dates,label,key,{type:'date',required:key==='lesson',value:draft?.[key]});
   }
-  for (const [label,key,max] of [['宿題の内容','homework',2000],['漢字小テストの範囲','kanji',2000],['今日の問題','question',4000],['今日の問題の解答','answer',4000]]) {
+  for (const [label,key,max] of [['宿題の内容','homework',2000],['漢字小テストの範囲','kanji',2000]]) {
     input(node,label,key,{multiline:true,max,value:draft?.[key]});
   }
   node.append(save);
   if (draft) node.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
+}
+function drawAccountForm(parent,classId,member) {
+  const {node,save} = form(parent,'発行する',async values => {
+    const {data,error} = await db.functions.invoke('kokugo-create-student',{
+      body:{...values,classId,memberId:member?.id}
+    });
+    if (error) {
+      const failure = await error.context?.json?.().catch(() => null);
+      alertUser(failure?.message || '発行できませんでした。時間をおいて再度お試しください。');
+    }
+    rosterSearch = '';
+    await render();
+    return data.message;
+  });
+  if (!member) input(node,'生徒の表示名','label',{max:60,required:true});
+  input(node,'生徒用メールアドレス','email',{type:'email',required:true}).autocomplete = 'off';
+  const password = input(node,'生徒用パスワード（8文字以上）','password',{type:'password',required:true});
+  password.minLength = 8;
+  password.autocomplete = 'new-password';
+  node.append(save);
 }
 async function drawMembers(roster,members,notices) {
   const ids = members.map(member => member.id);
@@ -352,7 +358,7 @@ function memberCard(row,homework,today) {
   const summary = el('summary');
   const heading = el('span','','member-heading');
   const badges = el('span','','member-badges');
-  const state = member.student_id ? '利用中' : '初回ログイン待ち';
+  const state = member.student_id ? '利用可能' : 'アカウント未発行';
   badges.append(el('span',state,'badge '+(member.student_id ? 'ok' : 'wait')));
   if (late) badges.append(el('span','期限超過 '+late+'件','badge late'));
   heading.append(el('span',member.label,'member-name'),badges);
@@ -397,7 +403,14 @@ function memberCard(row,homework,today) {
       parent.append(line);
     }
   });
-  action('リンク・QR',parent => showQR(parent,member));
+  if (member.student_id) action('リンク・QR',parent => showQR(parent,member));
+  else action('ログインを発行',parent => drawAccountForm(parent,member.class_id,member));
+  actions.append(button('マイページを削除',async () => {
+    if (!window.confirm(member.label+' の国語マイページを削除しますか？ 宿題の進捗と目標も削除されます。')) return;
+    await checked(db.from('kokugo_members').delete().eq('id',member.id).eq('class_id',member.class_id).select('id').single());
+    await render();
+    return '生徒の国語マイページを削除しました。';
+  },'secondary'));
   const content = el('div','','member-content');
   content.append(actions,panel);
   card.append(content);
@@ -634,8 +647,9 @@ async function showInviteHelp() {
       back.href = '?mode=teacher';
       preview.append(back);
       const notices = await checked(db.from('kokugo_notices').select('*').eq('class_id',member.class_id).order('lesson',{ascending:false}));
-      if (!notices.length) preview.append(el('p','公開中のお知らせはありません。','muted'));
-      for (const notice of notices) preview.append(noticeCard(notice));
+      const published = notices.filter(notice => notice.homework || notice.kanji);
+      if (!published.length) preview.append(el('p','公開中のお知らせはありません。','muted'));
+      for (const notice of published) preview.append(noticeCard(notice));
       return;
     }
   }
@@ -653,11 +667,10 @@ async function studentPage() {
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(invite)) {
       return empty('招待リンクを確認してください。');
     }
-    const linked = await checked(db.rpc('kokugo_claim_member',{p_member:invite}));
-    if (!linked) return showInviteHelp();
     query = query.eq('id',invite);
   }
   const members = await checked(query);
+  if (!members.length && invite) return showInviteHelp();
   if (!members.length) return empty('宿題と目標を見るには、先生から配られた自分専用のQRを開いてください。');
   if (!invite && members.length > 1) {
     const picker = section('マイページを選ぶ');
@@ -682,8 +695,9 @@ async function studentPage() {
   input(node,'自分の目標','goal',{max:1000,multiline:true,value:goals[0]?.goal});
   node.append(save);
   app.append(el('h2','お知らせ'));
-  if (!notices.length) empty('先生が公開したお知らせがここに表示されます。');
-  for (const notice of notices) {
+  const published = notices.filter(notice => notice.homework || notice.kanji);
+  if (!published.length) empty('先生が公開したお知らせがここに表示されます。');
+  for (const notice of published) {
     const card = noticeCard(notice);
     if (notice.homework) {
       const label = el('label','宿題ができた','check');
@@ -721,21 +735,6 @@ else {
       user = result.user;
       loginForm.reset();
       await render();
-    });
-  };
-  get('signup').onclick = () => {
-    if (!loginForm.reportValidity()) return;
-    if (loginForm.elements.password.value.length < 8) {
-      status.textContent = '新しいパスワードは8文字以上で入力してください。';
-      loginForm.elements.password.focus();
-      return;
-    }
-    run(async () => {
-      const redirect = new URL(location.href);
-      redirect.hash = '';
-      const result = await checked(db.auth.signUp({...Object.fromEntries(new FormData(loginForm)),options:{emailRedirectTo:redirect.href}}));
-      if (result.session) {user = result.user; loginForm.reset(); await render(); return;}
-      return '確認メールが届いたらリンクを開き、その後このページでログインしてください。';
     });
   };
   get('logout').onclick = () => run(async () => {
