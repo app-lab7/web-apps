@@ -31,7 +31,7 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .practice-date label,.practice-date button{margin:0}
 @media(max-width:440px){.practice-date{grid-template-columns:1fr 1fr}.practice-date label{grid-column:1/-1}}
 </style>
-<header><div><p>中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
+<header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
 <section id="exam-countdown" hidden></section>
 <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -68,7 +68,10 @@ let draft = null;
 let teacherTab = 'students';
 let rosterSearch = '';
 let refreshRosterProgress;
-if (teacher) document.body.classList.add('teacher-page');
+if (teacher) {
+  document.body.classList.add('teacher-page');
+  get('audience').textContent = '国語集団授業';
+}
 get('title').textContent = teacher ? '先生用のお知らせ管理' : '生徒マイページ';
 
 function el(tag, value = '', className = '') {
