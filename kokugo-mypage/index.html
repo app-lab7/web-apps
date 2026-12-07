@@ -23,6 +23,9 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .student-rooms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 14px}
 .student-rooms button{width:100%;margin:0;padding:8px 2px;font-size:clamp(.84rem,3.6vw,1rem);white-space:nowrap}
 .student-rooms button[aria-pressed="true"]{background:#2c436d;color:#fff;font-weight:700}
+.member-progress{display:flex;flex-wrap:wrap;gap:4px 6px;margin:5px 0 0}
+.member-progress .badge{font-size:.78rem;padding:2px 7px;background:#edf1f7;color:#304361}
+.member-progress .badge.ok{background:#e2f3e9;color:#20553b}
 </style>
 <header><div><p>中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -291,7 +294,13 @@ async function teacherPage() {
   input(registration,'生徒の表示名','label',{max:60,required:true});
   registration.append(add);
   studentsView.append(roster);
-  if (members.length) drawMembers(roster,members);
+  if (members.length) {
+    const latestHomework = notices.find(hasHomework);
+    const progress = await checked(db.rpc('kokugo_roster_progress',{
+      p_class:current.id,p_notice:latestHomework?.id ?? null
+    }));
+    drawMembers(roster,members,latestHomework,progress);
+  }
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
   drawNoticeEditor(current,noticesView);
@@ -416,8 +425,10 @@ function drawNoticeEditor(current,parent) {
   node.append(save);
   if (draft) node.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
 }
-function drawMembers(roster,members) {
+function drawMembers(roster,members,latestHomework,progress) {
   const {body} = teacherFold(roster,'生徒一覧 · '+members.length+'人',true);
+  if (latestHomework) body.append(el('p','宿題は'+dateText(latestHomework.lesson)+'の授業分を表示します。','muted'));
+  const progressByMember = new Map(progress.map(row => [row.member_id,row]));
   const search = input(body,'生徒を検索','student-search',{type:'search',value:rosterSearch});
   const list = el('div','','roster-list');
   body.append(list);
@@ -427,15 +438,22 @@ function drawMembers(roster,members) {
     const query = rosterSearch.trim().toLocaleLowerCase('ja');
     const visible = sorted.filter(member => member.label.toLocaleLowerCase('ja').includes(query));
     if (!visible.length) list.append(el('p','該当する生徒がいません。','muted'));
-    for (const member of visible) list.append(memberCard(member));
+    for (const member of visible) list.append(memberCard(member,latestHomework,progressByMember.get(member.id)));
   }
   search.oninput = () => { rosterSearch = search.value; drawList(); };
   drawList();
 }
-function memberCard(member) {
+function memberCard(member,latestHomework,progress) {
   const card = el('details','','member-card');
   const summary = el('summary');
-  summary.append(el('span',member.label,'member-name'));
+  const badges = el('span','','member-progress');
+  const homeworkDone = progress?.homework_done;
+  const dailyDone = progress?.daily_done;
+  badges.append(
+    el('span', '宿題 '+(latestHomework ? (homeworkDone ? '完了' : '未完了') : '登録なし'), 'badge'+(homeworkDone ? ' ok' : '')),
+    el('span', '今日の問題 '+(dailyDone ? '完了' : '未完了'), 'badge'+(dailyDone ? ' ok' : ''))
+  );
+  summary.append(el('span',member.label,'member-name'),badges);
   const content = el('div','','member-content');
   showQR(content,member);
   content.append(button('マイページを削除',async () => {
@@ -823,6 +841,18 @@ function dailySet(today) {
   ];
 }
 
+function dailyAnswerKey(day,index) {
+  return (index < 2 ? 'kanji-answer:' : 'answer:')+day+':'+index;
+}
+async function shareDailyCompletion(day) {
+  if (!studentPageReady || syncedPracticeDay === day) return;
+  if (!dailySet(day).every((_,index) => readDevice(dailyAnswerKey(day,index)))) return;
+  try {
+    const shared = await checked(db.rpc('kokugo_complete_daily_practice',{p_member:studentPageKey,p_day:day}));
+    if (shared) syncedPracticeDay = day;
+    return shared;
+  } catch { return false; }
+}
 function drawDailyQuestions(container,today) {
   container.replaceChildren();
   const heading = el('div','','daily-heading');
@@ -836,7 +866,7 @@ function drawDailyQuestions(container,today) {
     item.append(el('h3',title));
     if (instruction) item.append(el('p',instruction,'muted'));
     item.append(el('p',entry[0],'daily-prompt'));
-    const key = (index < 2 ? 'kanji-answer:' : 'answer:')+today+':'+index;
+    const key = dailyAnswerKey(today,index);
     const options = el('div');
     const feedback = el('p','','daily-answer-text');
     feedback.setAttribute('aria-live','polite');
@@ -864,10 +894,12 @@ function drawDailyQuestions(container,today) {
       }
     }
     for (const choice of alternatives) {
-      const control = button(choice,() => {
+      const control = button(choice,async () => {
         saveDevice(key,choice);
         showAnswer(choice);
-        return 'この端末に解答を保存しました。';
+        const shared = await shareDailyCompletion(today);
+        if (shared === false) return '解答は端末に保存しました。先生への共有は次に開いたときに再試行します。';
+        return shared ? '今日の問題が完了しました。' : 'この端末に解答を保存しました。';
       },'secondary');
       control.setAttribute('aria-pressed','false');
       options.append(control);
@@ -881,6 +913,8 @@ function drawDailyQuestions(container,today) {
 }
 
 let displayedDay;
+let studentPageReady = false;
+let syncedPracticeDay;
 function refreshDaily(force = false) {
   const today = japanDate.format(new Date());
   if (!force && today === displayedDay) return;
@@ -907,6 +941,17 @@ function saveDevice(key,value) {
   try { localStorage.setItem(deviceKey(key),value); }
   catch { alertUser('この端末に保存できませんでした。ブラウザの保存設定を確認してください。'); }
 }
+async function shareHomework(noticeId,done) {
+  try {
+    const shared = await checked(db.rpc('kokugo_submit_homework_status',{
+      p_member:studentPageKey,p_notice:noticeId,p_done:done
+    }));
+    if (shared) {
+      try { localStorage.removeItem(deviceKey('pending-homework:'+noticeId)); } catch {}
+    }
+    return shared;
+  } catch { return false; }
+}
 async function studentPage() {
   if (!studentPageKey) return empty('先生から配られた自分専用のQRを開くと、お知らせや目標を見られます。');
   const page = await checked(db.rpc('kokugo_read_mypage',{p_member:studentPageKey}));
@@ -914,6 +959,7 @@ async function studentPage() {
     get('daily-exam').hidden = true;
     return empty('このマイページは開けません。先生にQRを確認してください。');
   }
+  studentPageReady = true;
   const notices = el('div');
   const questions = el('div');
   const goals = el('div');
@@ -963,15 +1009,24 @@ async function studentPage() {
       const checkbox = el('input');
       const key = 'homework:'+notice.id;
       checkbox.type = 'checkbox';
-      checkbox.checked = readDevice(key) === '1';
+      const pendingKey = 'pending-homework:'+notice.id;
+      const pending = readDevice(pendingKey);
+      const localDone = readDevice(key) === '1';
+      checkbox.checked = pending !== null ? pending === '1' : notice.homework_done ?? localDone;
+      if (pending !== null || (notice.homework_done == null && localDone)) {
+        await shareHomework(notice.id,checkbox.checked);
+      }
       checkbox.onchange = () => {
         const done = checkbox.checked;
         if (busy) { checkbox.checked = !done; return; }
-        run(() => {
+        run(async () => {
+          const value = done ? '1' : '0';
           try {
-            saveDevice(key,done ? '1' : '0');
-            return 'この端末に進捗を保存しました。';
+            saveDevice(key,value);
+            saveDevice(pendingKey,value);
           } catch (error) { checkbox.checked = !done; throw error; }
+          const shared = await shareHomework(notice.id,done);
+          return shared ? '宿題の進捗を保存しました。' : '進捗は端末に保存しました。先生への共有は次に開いたときに再試行します。';
         });
       };
       label.prepend(checkbox);
@@ -984,6 +1039,7 @@ async function studentPage() {
   const kanjiTests = page.notices.filter(notice => notice.kanji || notice.kanji_pdf_name);
   if (!kanjiTests.length) section('公開中の漢字テストはありません',tests);
   for (const notice of kanjiTests) tests.append(noticeCard(notice,'kanji'));
+  await shareDailyCompletion(japanDate.format(new Date()));
 }
 if (!teacher) {
   refreshDaily();
