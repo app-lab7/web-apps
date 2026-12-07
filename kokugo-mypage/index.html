@@ -57,7 +57,7 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 <p id="status" class="status" role="status" aria-live="polite"></p>
 <section id="login" hidden>
 <h2>ログイン</h2>
-<p>先生用のアカウントでログインしてください。</p>
+<p id="login-note">最初に先生用のアカウントでログインしてください。このブラウザにログイン状態を保存します。</p>
 <form id="auth">
 <label>メールアドレス<input name="email" type="email" autocomplete="email" required></label>
 <label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
@@ -1811,17 +1811,40 @@ else {
       await render();
     });
   };
+  function resetTeacherView() {
+    user = null;
+    draft = null;
+    selectedClass = null;
+  }
   get('logout').onclick = () => run(async () => {
-    await checked(db.auth.signOut());
-    user = null; draft = null; selectedClass = null;
+    const {error} = await db.auth.signOut({scope:'local'});
+    resetTeacherView();
     await render();
+    if (error) return 'このブラウザのログイン状態を解除しました。';
   });
   get('reload').onclick = () => run(render);
-  run(async () => {
-    const result = await checked(db.auth.getSession());
-    user = result.session?.user;
+
+  let reconnectPending = false;
+  async function restoreTeacherSession() {
+    const {data,error} = await db.auth.getSession();
+    reconnectPending = error?.name === 'AuthRetryableFetchError' || !navigator.onLine;
+    if (reconnectPending && !data?.session?.user) {
+      get('login-note').textContent = '通信が戻ると、保存済みのログイン状態を再確認します。';
+      await render();
+      return 'ログイン状態を確認できませんでした。通信を確認してください。';
+    }
+    get('login-note').textContent = '最初に先生用のアカウントでログインしてください。このブラウザにログイン状態を保存します。';
+    user = data?.session?.user || null;
     await render();
+    if (error) return '保存されたログイン状態を復元できませんでした。もう一度ログインしてください。';
+  }
+  window.addEventListener('online',() => {
+    if (reconnectPending && !user) run(restoreTeacherSession);
   });
+  window.addEventListener('pageshow',event => {
+    if (event.persisted && !user) run(restoreTeacherSession);
+  });
+  run(restoreTeacherSession);
 }
 </script>
 </html>
