@@ -17,9 +17,13 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 
 .teacher-fold{background:#fff;border:1px solid #dfd2d6;border-radius:10px;margin:0 0 9px}.teacher-fold>summary,.member-card>summary{padding:9px 12px;font-weight:650;color:#683040}.teacher-fold>summary::marker,.member-card>summary::marker{color:#966575}.teacher-fold[open]>summary,.member-card[open]>summary{border-bottom:1px solid #eadde2}.teacher-fold-body{padding:10px 12px}.teacher-fold-body article{margin:0 0 8px}.teacher-fold-body article:last-child{margin-bottom:0}
 .roster-list{gap:5px}.member-card{padding:0;border-radius:9px}.member-card>summary{padding:7px 10px}.member-card>summary .member-heading{display:inline-grid;width:calc(100% - 21px);grid-template-columns:minmax(0,1fr) auto;vertical-align:middle;gap:3px 8px}.member-name{color:#20304a;overflow-wrap:anywhere}.member-stat{grid-column:1/-1;margin:0;font-size:.83rem;font-weight:400}.member-badges{justify-content:flex-end}.member-content{padding:8px 10px}.member-actions{margin-top:0}.member-panel{margin-top:8px;padding-top:8px}.teacher-fold-body .roster-tools{margin-top:0}.teacher-fold-body .teacher-fold:last-child{margin-bottom:0}
+
+#exam-countdown{padding:12px 15px;background:#e9f0fc;border-color:#cedbf0}#exam-countdown h2,.daily-heading h2{font-size:1.12rem;margin:0}.countdown-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}.countdown-item{background:#fff;border:1px solid #d6deed;border-radius:9px;padding:7px 10px}.countdown-label{font-weight:650;font-size:.87rem}.countdown-number{font-size:clamp(1.3rem,4vw,2rem);font-weight:800;line-height:1.2;margin:1px 0;color:#2c436d}.countdown-item a{font-size:.79rem;color:#435575}
+.daily-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.daily-heading time{font-size:.85rem;color:#435575}.daily-list{margin:8px 0 0;padding-left:25px}.daily-list li{padding:5px 0 8px;border-bottom:1px solid #e3eaf4}.daily-list li:last-child{border-bottom:0;padding-bottom:0}.daily-list h3{font-size:.9rem;color:#2c436d;margin:0}.daily-list p{margin:2px 0}.daily-list .muted{font-size:.85rem}.daily-prompt{font-weight:600}.daily-answer{margin-top:3px}.daily-answer summary{font-size:.86rem;color:#2c436d}.daily-answer-text{color:#244f3b;font-weight:700}
 </style>
 <header><div><p>中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
+<section id="exam-countdown" hidden></section>
 <p id="status" class="status" role="status" aria-live="polite"></p>
 <section id="login" hidden>
 <h2>ログイン</h2>
@@ -402,6 +406,217 @@ function memberCard(row,homework,today) {
   });
   return card;
 }
+const dailyWriting = [
+  ['会議で計画のガイヨウを伝える。','概要'],
+  ['資料を集めて意見をケントウする。','検討'],
+  ['自分の行動をハンセイする。','反省'],
+  ['警報が解除され、運転をサイカイした。','再開'],
+  ['制度のカイカクを進める。','改革'],
+  ['海岸の自然環境をホゼンする。','保全'],
+  ['劇で登場人物の心情をヒョウゲンする。','表現'],
+  ['要点を押さえて文章をヨウヤクする。','要約'],
+  ['予算を超えないようにシシュツを見直す。','支出'],
+  ['二つの案をヒカクして違いを探す。','比較'],
+  ['結論のコンキョを示す。','根拠'],
+  ['仲間をシンライして仕事を任せる。','信頼'],
+  ['市民の意見をセイサクに反映する。','政策'],
+  ['毎日の努力をケイゾクする。','継続'],
+  ['住民の安全をカクホする。','確保'],
+  ['活動に必要な資金をチョウタツする。','調達'],
+  ['誤りを見つけて記録をテイセイする。','訂正'],
+  ['一人一人の意見をソンチョウする。','尊重'],
+  ['過去の出来事からキョウクンを得る。','教訓'],
+  ['受付で参加者の人数をハアクする。','把握'],
+  ['担当者が会場までアンナイする。','案内'],
+  ['予定の変更を関係者にツウチする。','通知'],
+  ['事実かどうかを判断するショウコを集める。','証拠'],
+  ['相手の事情をコウリョして日程を決める。','考慮'],
+  ['将来の目標を友人にセンゲンする。','宣言'],
+  ['意見のショウテンがずれないように話し合う。','焦点'],
+  ['予想を裏付けるためにケンショウを重ねる。','検証'],
+  ['作業に必要な条件をセイリする。','整理'],
+  ['問題の解決に向けて新しい方法をテイアンする。','提案'],
+  ['記録を照合して、内容がイッチするか確かめる。','一致'],
+  ['地域の文化を次の世代にケイショウする。','継承'],
+  ['事故の原因をブンセキする。','分析']
+];
+const dailyReading = [
+  ['冬になると湖の一部が【凍る】。','こおる'],
+  ['子どもの好奇心を【育む】。','はぐくむ'],
+  ['登山道が大雨で【崩れる】。','くずれる'],
+  ['当時の暮らしを資料から【探る】。','さぐる'],
+  ['努力を【惜しまない】。','おしまない'],
+  ['立場を越えて互いに【補う】。','おぎなう'],
+  ['川沿いに桜の木が【連なる】。','つらなる'],
+  ['目標を達成するために計画を【練る】。','ねる'],
+  ['風でろうそくの炎が【揺らぐ】。','ゆらぐ'],
+  ['困っている人に手を【差し伸べる】。','さしのべる'],
+  ['故郷を離れて昔を【懐かしむ】。','なつかしむ'],
+  ['自分に【課された】役割を果たす。','かされた'],
+  ['思いがけない誘いを【断る】。','ことわる'],
+  ['友人の苦しい心情を【察する】。','さっする'],
+  ['被害を最小限に【抑える】。','おさえる'],
+  ['森の奥で泉が【湧く】。','わく'],
+  ['景色を見ながら川岸を【歩む】。','あゆむ'],
+  ['新しいやり方を授業に【取り入れる】。','とりいれる'],
+  ['意見の対立を話し合いで【収める】。','おさめる'],
+  ['筆者は言葉を慎重に【選ぶ】。','えらぶ'],
+  ['調査に【携わる】人を募集する。','たずさわる'],
+  ['年齢を【問わず】参加できる。','とわず'],
+  ['出発までに身支度を【整える】。','ととのえる'],
+  ['作品の魅力を【損なう】。','そこなう'],
+  ['重い責任を【担う】。','になう'],
+  ['後から来る人に場所を【譲る】。','ゆずる'],
+  ['図書館の係が本の紛失を【防ぐ】。','ふせぐ'],
+  ['新しい制度のねらいを市民に【説く】。','とく'],
+  ['祖父が家族を温かく【迎える】。','むかえる'],
+  ['小さな声で事情を【尋ねる】。','たずねる'],
+  ['相手の説明を聞いて落ち着きを【取り戻す】。','とりもどす'],
+  ['月明かりが水面を【照らす】。','てらす']
+];
+
+const dailyGrammar = [
+  ['「弟は【ゆっくり】歩いた。」【 】の品詞を答えなさい。','副詞','「歩いた」を修飾し、歩き方を表す自立語です。'],
+  ['「【しかし】、雨はやまなかった。」【 】の品詞を答えなさい。','接続詞','前の内容と、そこから予想される結果に反する内容をつなぎます。'],
+  ['「【この】辞書は便利だ。」【 】の品詞を答えなさい。','連体詞','活用せず、名詞の「辞書」を修飾します。'],
+  ['「【ああ】、やっと着いた。」【 】の品詞を答えなさい。','感動詞','感動を表し、独立して使われています。'],
+  ['「道が【険しい】。」【 】の品詞を答えなさい。','形容詞','言い切りの形が「い」で終わり、活用します。'],
+  ['「案内は【丁寧だ】。」【 】の品詞を答えなさい。','形容動詞','性質を表し、「丁寧な」「丁寧に」のように活用します。'],
+  ['「鳥が空を【飛ぶ】。」【 】の品詞を答えなさい。','動詞','動作を表し、「飛ばない」「飛びます」のように活用します。'],
+  ['「【彼】は毎日読書をする。」【 】の品詞を答えなさい。','名詞（代名詞）','人の名前の代わりに使われる代名詞です。'],
+  ['「【その】本を、弟が借りた。」【 】の品詞を答えなさい。','連体詞','名詞「本」を直接修飾する、活用のない自立語です。'],
+  ['「私【も】参加する。」【 】の品詞を答えなさい。','助詞','「私」に付いて、ほかの人と同じように参加する意味を加えます。'],
+  ['「宿題を済ませ【た】。」【 】の品詞を答えなさい。','助動詞','「済ませ」に付いて、過去や完了の意味を加えます。'],
+  ['「窓を閉め【ない】。」【 】の品詞を答えなさい。','助動詞','動詞に付いて、打ち消しを表します。'],
+  ['「本を【書く】。」【 】の動詞の活用の種類を答えなさい。','五段活用','書か・書き・書く・書け・書こ、と語尾が五つの段に変わります。'],
+  ['「服を【着る】。」【 】の動詞の活用の種類を答えなさい。','上一段活用','「着ない」「着ます」の「き」はイ段の音です。'],
+  ['「朝食を【食べる】。」【 】の動詞の活用の種類を答えなさい。','下一段活用','「食べない」「食べます」の「べ」はエ段の音です。'],
+  ['「明日、友達が【来る】。」【 】の動詞の活用の種類を答えなさい。','カ行変格活用','「来ない（こない）」「来ます（きます）」「来る（くる）」と変化します。'],
+  ['「明日、練習を【する】。」【 】の動詞の活用の種類を答えなさい。','サ行変格活用','「しない」「します」「する」「すれば」などと変化します。'],
+  ['「花が【咲け】ば春だ。」【 】の動詞の活用形を答えなさい。','仮定形','後ろに「ば」が続いています。'],
+  ['「明日早く【起き】ます。」【 】の動詞の活用形を答えなさい。','連用形','後ろに「ます」が続いています。'],
+  ['「道路を【渡ら】ない。」【 】の動詞の活用形を答えなさい。','未然形','後ろに打ち消しの「ない」が続いています。'],
+  ['「庭に【咲く】花を見た。」【 】の動詞の活用形を答えなさい。','連体形','体言（名詞）の「花」に続く形です。'],
+  ['「庭に花が【咲く】。」【 】の動詞の活用形を答えなさい。','終止形','文を言い切る形です。'],
+  ['「早くこちらへ【来い】。」【 】の動詞の活用形を答えなさい。','命令形','相手に動作をするよう命じる形です。'],
+  ['「花が【美しく】咲いた。」【 】の形容詞の活用形を答えなさい。','連用形','用言「咲いた」に続く形です。'],
+  ['「【静かな】部屋で勉強する。」【 】の形容動詞の活用形を答えなさい。','連体形','体言（名詞）の「部屋」を修飾します。'],
+  ['「【冬の】空は澄んでいる。」【 】の文節の働きを答えなさい。','修飾語（連体修飾語）','名詞「空」がどのような空かを説明します。'],
+  ['「空が【青く】見える。」【 】の文節の働きを答えなさい。','修飾語（連用修飾語）','用言「見える」を修飾します。'],
+  ['「春になると、【桜が】咲く。」【 】の文節の働きを答えなさい。','主語','「何が咲くのか」を表します。'],
+  ['「この花は庭に【咲いた】。」【 】の文節の働きを答えなさい。','述語','主語について、何をしたかを述べます。'],
+  ['「【もし】明日晴れたら、山に行く。」【 】と呼応する文中の言葉を答えなさい。','晴れたら','「もし」は仮定を表す「〜たら」などと呼応します。'],
+  ['「【決して】約束を忘れない。」【 】と呼応する打ち消しの言葉を文中から答えなさい。','ない','「決して」は打ち消しの表現を伴います。'],
+  ['「犬が公園で元気に走った。」この文を文節に分けるといくつになりますか。','4文節','犬が／公園で／元気に／走った、に分かれます。'],
+  ['「妹は夜に本を読んだ。」この文を文節に分けるといくつになりますか。','4文節','妹は／夜に／本を／読んだ、に分かれます。'],
+  ['「この道をまっすぐ進む。」この文の述語を一文節で抜き出しなさい。','進む','主語は省略されており、何をするかは「進む」が表します。'],
+  ['「弟が新しい靴を買った。」この文で「新しい」が修飾する文節を抜き出しなさい。','靴を','「新しい」は「靴」の性質を説明しています。'],
+  ['「先生が教室に【いらっしゃる】。」【 】は尊敬語・謙譲語・丁寧語のどれですか。','尊敬語','先生の動作を高めています。'],
+  ['「私が先生の研究室に【伺う】。」【 】は尊敬語・謙譲語・丁寧語のどれですか。','謙譲語','自分の動作をへりくだって表しています。'],
+  ['「明日は休み【です】。」【 】は尊敬語・謙譲語・丁寧語のどれですか。','丁寧語','聞き手に対して丁寧に述べる表現です。'],
+  ['「先生が食事を食べる。」の「食べる」を尊敬語に直しなさい。','召し上がる','動作をする先生を高めます。'],
+  ['「私が先生の話を聞く。」の「聞く」を謙譲語に直しなさい。','伺う','自分が相手の話を聞く動作をへりくだって表します。'],
+  ['「友達にノートを【貸す】。」【 】は自動詞・他動詞のどちらですか。','他動詞','「ノートを」のように動作の対象を取ります。'],
+  ['「窓が【開く】。」【 】は自動詞・他動詞のどちらですか。','自動詞','窓そのものの変化を表します。'],
+  ['「友人に秘密を【知られた】。」助動詞「れる」の意味を答えなさい。','受け身','相手が自分の秘密を知ったことを、自分の側から述べています。'],
+  ['「幼いころのことが自然と【思い出される】。」助動詞「れる」の意味を答えなさい。','自発','意識しなくても自然と思い出すことを表します。'],
+  ['「先生が本を【読まれた】。」助動詞「れる」の意味を答えなさい。','尊敬','先生の「読む」という行為を高めます。'],
+  ['「弟に野菜を【食べさせる】。」助動詞「させる」の意味を答えなさい。','使役','弟に動作をさせる意味を表します。'],
+  ['「私は昨日、友達と図書館へ行きました。」この文の主語を一文節で答えなさい。','私は','「だれが行ったか」を示します。'],
+  ['「参加費は無料です。【しかも】、事前の申し込みも不要です。」接続詞の働きは「順接・逆接・添加」のどれですか。','添加','前の内容に、条件のよさをさらに付け加えています。'],
+  ['「宿題が終わった。【だから】、本を読む時間ができた。」【 】の働きは「順接・逆接・対比」のどれですか。','順接','前の内容が理由となり、その結果をつなぎます。'],
+  ['「試合には負けた。【けれども】、よい経験だった。」【 】の働きを答えなさい。','逆接','前の内容から予想されるものと異なる内容をつなぎます。'],
+  ['「兄【と】買い物に行く。」【 】の品詞を答えなさい。','助詞','名詞「兄」に付き、動作を一緒にする相手を表します。'],
+  ['「たぶん明日は雪が降る【だろう】。」【 】が表す意味を答えなさい。','推量','「降る」と見込んでいることを表します。'],
+  ['「花瓶が【割れた】。」【 】の動詞部分は自動詞・他動詞のどちらですか。','自動詞','「割れる」は花瓶そのものの変化を表します。'],
+  ['「妹が花瓶を【割った】。」【 】の動詞部分は自動詞・他動詞のどちらですか。','他動詞','「割る」は「花瓶を」という動作の対象を取ります。'],
+  ['「朝日がまぶしかった。」文中の形容詞を言い切りの形で答えなさい。','まぶしい','「まぶしかっ」は形容詞「まぶしい」の連用形です。'],
+  ['「新しく買った靴を履く。」この文で「新しく」が修飾する文節を答えなさい。','買った','副詞のように用いられた形容詞の連用形が「買った」を修飾します。'],
+  ['「母は、花に水をやった。」この文の述語を一文節で答えなさい。','やった','主語「母は」が何をしたかを表します。'],
+  ['「先生から資料を【頂く】。」【 】は尊敬語・謙譲語・丁寧語のどれですか。','謙譲語','自分が受け取る動作をへりくだって表します。'],
+  ['「分からないことは先生に【お尋ねする】。」【 】は尊敬語・謙譲語・丁寧語のどれですか。','謙譲語','自分が尋ねる動作をへりくだって表します。'],
+  ['「【とても】美しい花が咲いた。」【 】の品詞を答えなさい。','副詞','「美しい」を修飾して程度を表します。'],
+  ['「【大きな】木が倒れた。」【 】の品詞を答えなさい。','連体詞','活用せず、名詞の「木」を直接修飾します。'],
+  ['「息を【深く】吸う。」【 】の品詞を答えなさい。','形容詞','形容詞「深い」が「深く」と連用形に活用しています。'],
+  ['「黄色い花と白い花が咲いた。」この文の「白い」の活用形を答えなさい。','連体形','体言（名詞）の「花」に続く形です。'],
+  ['「【にぎやかに】話し合う。」【 】の品詞を答えなさい。','形容動詞','形容動詞「にぎやかだ」の連用形です。']
+];
+
+const examDates = [
+  {label:'私立一般入試 初日',date:'2027-01-20',note:'1月20日〜22日・学校別',
+   url:'https://www.komaki-aic.ed.jp/komakinishi_j/download/document/18796122?tm=20261110191200#page=3'},
+  {label:'公立一般選抜 学力検査',date:'2027-02-24',note:'2月24日（水）・A/B共通',
+   url:'https://www.pref.aichi.jp/soshiki/kotogakko/0000027366.html'}
+];
+const japanDate = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit'});
+const dayIndex = iso => Date.parse(iso+'T00:00:00Z') / 86400000;
+
+function updateExamCountdown(today) {
+  const banner = get('exam-countdown');
+  banner.replaceChildren();
+  if (teacher) return;
+  const visible = examDates.filter(exam => dayIndex(exam.date) >= dayIndex(today) ||
+    (exam === examDates[0] && today <= '2027-01-22'));
+  banner.hidden = !visible.length;
+  if (!visible.length) return;
+  banner.append(el('h2','愛知県 高校入試カウントダウン'));
+  const grid = el('div','','countdown-grid');
+  for (const exam of visible) {
+    const item = el('div','','countdown-item');
+    const left = dayIndex(exam.date) - dayIndex(today);
+    const caption = el('div',exam.label,'countdown-label');
+    const number = el('p',left > 0 ? 'あと '+left+' 日' : left === 0 ? '本日' : '入試期間中','countdown-number');
+    const link = el('a',exam.note);
+    link.href = exam.url; link.target = '_blank'; link.rel = 'noopener';
+    item.append(caption,number,link);
+    grid.append(item);
+  }
+  banner.append(grid);
+}
+
+function dailySet(today) {
+  const day = dayIndex(today) - dayIndex('2026-12-07');
+  const pick = (items,index) => items[((index % items.length)+items.length)%items.length];
+  return [
+    {title:'漢字の書き取り',instruction:'カタカナを漢字に直しなさい。',entry:pick(dailyWriting,day)},
+    {title:'漢字の読み',instruction:'【 】の読みをひらがなで答えなさい。',entry:pick(dailyReading,day)},
+    {title:'文法',entry:pick(dailyGrammar,day*2)},
+    {title:'文法',entry:pick(dailyGrammar,day*2+1)}
+  ];
+}
+
+function drawDailyQuestions(container,today) {
+  container.replaceChildren();
+  const heading = el('div','','daily-heading');
+  const stamp = el('time',dateText(today));
+  stamp.dateTime = today;
+  heading.append(el('h2','毎日の入試対策'),stamp);
+  container.append(heading);
+  const list = el('ol','','daily-list');
+  for (const {title,instruction,entry} of dailySet(today)) {
+    const item = el('li');
+    item.append(el('h3',title));
+    if (instruction) item.append(el('p',instruction,'muted'));
+    item.append(el('p',entry[0],'daily-prompt'));
+    const answer = el('details','','daily-answer');
+    answer.append(el('summary','解答を見る'),el('p',entry[1],'daily-answer-text'));
+    if (entry[2]) answer.append(el('p',entry[2]));
+    item.append(answer);
+    list.append(item);
+  }
+  container.append(list);
+}
+
+let displayedDay;
+function refreshDaily(force = false) {
+  const today = japanDate.format(new Date());
+  if (!force && today === displayedDay) return;
+  displayedDay = today;
+  updateExamCountdown(today);
+  const daily = get('daily-exam');
+  if (daily) drawDailyQuestions(daily,today);
+}
+
 async function studentPage() {
   let query = db.from('kokugo_members').select('id,label,class_id').eq('student_id',user.id);
   if (invite) {
@@ -429,6 +644,10 @@ async function studentPage() {
     checked(db.from('kokugo_goals').select('goal').eq('member_id',member.id)),
     checked(db.from('kokugo_checks').select('notice_id,done').eq('member_id',member.id))
   ]);
+  const daily = el('section');
+  daily.id = 'daily-exam';
+  app.append(daily);
+  drawDailyQuestions(daily,japanDate.format(new Date()));
   const goalSection = section(member.label+' の目標');
   const {node,save} = form(goalSection,'目標を保存',async values => {
     await checked(db.from('kokugo_goals').upsert({member_id:member.id,goal:values.goal.trim()}));
@@ -460,6 +679,11 @@ async function studentPage() {
     }
     app.append(card);
   }
+}
+if (!teacher) {
+  refreshDaily();
+  setInterval(refreshDaily,30000);
+  document.addEventListener('visibilitychange',() => {if (!document.hidden) refreshDaily();});
 }
 if (!db) status.textContent = 'ログイン機能を読み込めませんでした。ページを再読み込みしてください。';
 else {
