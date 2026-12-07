@@ -63,6 +63,7 @@ let busy = false;
 let draft = null;
 let teacherTab = 'students';
 let rosterSearch = '';
+let refreshRosterProgress;
 if (teacher) document.body.classList.add('teacher-page');
 get('title').textContent = teacher ? '先生用のお知らせ管理' : '生徒マイページ';
 
@@ -220,6 +221,7 @@ function noticeCard(notice,content) {
   return card;
 }
 async function render() {
+  refreshRosterProgress = undefined;
   app.replaceChildren();
   if (!teacher) return studentPage();
   get('login').hidden = Boolean(user);
@@ -276,6 +278,7 @@ async function teacherPage() {
     noticesView.hidden = tab !== 'notices';
     studentsTab.setAttribute('aria-pressed',String(tab === 'students'));
     noticesTab.setAttribute('aria-pressed',String(tab === 'notices'));
+    if (tab === 'students') refreshRosterProgress?.();
   }
   tabs.append(studentsTab,noticesTab);
   app.append(tabs,studentsView,noticesView);
@@ -296,10 +299,7 @@ async function teacherPage() {
   studentsView.append(roster);
   if (members.length) {
     const latestHomework = notices.find(hasHomework);
-    const progress = await checked(db.rpc('kokugo_roster_progress',{
-      p_class:current.id,p_notice:latestHomework?.id ?? null
-    }));
-    drawMembers(roster,members,latestHomework,progress);
+    drawMembers(roster,members,current.id,latestHomework);
   }
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
@@ -425,34 +425,68 @@ function drawNoticeEditor(current,parent) {
   node.append(save);
   if (draft) node.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
 }
-function drawMembers(roster,members,latestHomework,progress) {
+function drawMembers(roster,members,classId,latestHomework) {
   const {body} = teacherFold(roster,'生徒一覧 · '+members.length+'人',true);
   if (latestHomework) body.append(el('p','宿題は'+dateText(latestHomework.lesson)+'の授業分を表示します。','muted'));
-  const progressByMember = new Map(progress.map(row => [row.member_id,row]));
+  let progressByMember = new Map();
+  const visibleCards = new Map();
+  const progressStatus = el('p','進捗を確認中…','muted');
+  body.append(progressStatus);
+  let refreshing = false;
+  refreshRosterProgress = async () => {
+    if (refreshing || studentsHidden()) return;
+    refreshing = true;
+    try {
+      const progress = await checked(db.rpc('kokugo_roster_progress',{
+        p_class:classId,p_notice:latestHomework?.id ?? null
+      }));
+      if (!roster.isConnected) return;
+      progressByMember = new Map(progress.map(row => [row.member_id,row]));
+      for (const [id,update] of visibleCards) update(progressByMember.get(id));
+      progressStatus.textContent = '';
+      progressStatus.hidden = true;
+    } catch {
+      progressStatus.hidden = false;
+      progressStatus.textContent = '進捗を更新できませんでした。自動で再試行します。';
+    } finally { refreshing = false; }
+  };
+  function studentsHidden() {
+    return document.hidden || !roster.isConnected || teacherTab !== 'students';
+  }
   const search = input(body,'生徒を検索','student-search',{type:'search',value:rosterSearch});
   const list = el('div','','roster-list');
   body.append(list);
   const sorted = [...members].sort((a,b) => a.label.localeCompare(b.label,'ja',{numeric:true}));
   function drawList() {
     list.replaceChildren();
+    visibleCards.clear();
     const query = rosterSearch.trim().toLocaleLowerCase('ja');
     const visible = sorted.filter(member => member.label.toLocaleLowerCase('ja').includes(query));
     if (!visible.length) list.append(el('p','該当する生徒がいません。','muted'));
-    for (const member of visible) list.append(memberCard(member,latestHomework,progressByMember.get(member.id)));
+    for (const member of visible) {
+      const {card,updateProgress} = memberCard(member,latestHomework);
+      visibleCards.set(member.id,updateProgress);
+      updateProgress(progressByMember.get(member.id));
+      list.append(card);
+    }
   }
   search.oninput = () => { rosterSearch = search.value; drawList(); };
   drawList();
+  refreshRosterProgress();
 }
-function memberCard(member,latestHomework,progress) {
+function memberCard(member,latestHomework) {
   const card = el('details','','member-card');
   const summary = el('summary');
   const badges = el('span','','member-progress');
-  const homeworkDone = progress?.homework_done;
-  const dailyDone = progress?.daily_done;
-  badges.append(
-    el('span', '宿題 '+(latestHomework ? (homeworkDone ? '完了' : '未完了') : '登録なし'), 'badge'+(homeworkDone ? ' ok' : '')),
-    el('span', '今日の問題 '+(dailyDone ? '完了' : '未完了'), 'badge'+(dailyDone ? ' ok' : ''))
-  );
+  const homeworkBadge = el('span','','badge');
+  const dailyBadge = el('span','','badge');
+  function updateProgress(progress) {
+    homeworkBadge.textContent = '宿題 '+(latestHomework ? (progress ? (progress.homework_done ? '完了' : '未完了') : '確認中') : '登録なし');
+    dailyBadge.textContent = '今日の問題 '+(progress ? (progress.daily_done ? '完了' : '未完了') : '確認中');
+    homeworkBadge.classList.toggle('ok',Boolean(progress?.homework_done));
+    dailyBadge.classList.toggle('ok',Boolean(progress?.daily_done));
+  }
+  badges.append(homeworkBadge,dailyBadge);
   summary.append(el('span',member.label,'member-name'),badges);
   const content = el('div','','member-content');
   showQR(content,member);
@@ -469,7 +503,7 @@ function memberCard(member,latestHomework,progress) {
       if (sibling !== card) sibling.open = false;
     }
   });
-  return card;
+  return {card,updateProgress};
 }
 const dailyWriting = [
   ["失敗の原因をツイキュウした。","追究",null,["追及","追求","追給"]],
@@ -953,7 +987,7 @@ async function shareHomework(noticeId,done) {
   } catch { return false; }
 }
 async function studentPage() {
-  if (!studentPageKey) return empty('先生から配られた自分専用のQRを開くと、お知らせや目標を見られます。');
+  if (!studentPageKey) return empty('先生に完了状況を共有するには、生徒専用QRから開いてください。');
   const page = await checked(db.rpc('kokugo_read_mypage',{p_member:studentPageKey}));
   if (!page) {
     get('daily-exam').hidden = true;
@@ -1049,6 +1083,8 @@ if (!teacher) {
 if (!db) status.textContent = 'ページを読み込めませんでした。再読み込みしてください。';
 else if (!teacher) run(render);
 else {
+  setInterval(() => refreshRosterProgress?.(),5000);
+  document.addEventListener('visibilitychange',() => {if (!document.hidden) refreshRosterProgress?.();});
   const loginForm = get('auth');
   loginForm.onsubmit = event => {
     event.preventDefault();
