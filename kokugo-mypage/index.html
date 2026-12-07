@@ -132,7 +132,6 @@ function inviteUrl(member) {
   url.searchParams.set('invite',member.id);
   return url.href;
 }
-function accountCode(id) { return id.replaceAll('-','').slice(-8).toUpperCase(); }
 function showQR(parent, member) {
   const url = inviteUrl(member);
   const link = el('a','マイページを開く');
@@ -141,7 +140,7 @@ function showQR(parent, member) {
   link.rel = 'noopener';
   const qr = el('div','','qr');
   if (window.QRCode) new QRCode(qr,{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});
-  parent.append(qr,el('br'),link,el('br'),button('リンクをコピー',async () => {
+  parent.append(el('p','この生徒本人に渡してください。初回ログインでマイページが自動連携されます。','muted'),qr,el('br'),link,el('br'),button('リンクをコピー',async () => {
     try { await navigator.clipboard.writeText(url); return 'リンクをコピーしました。'; }
     catch {
       const field = el('input');
@@ -293,8 +292,7 @@ function drawNoticeEditor(current,parent) {
 }
 async function drawMembers(roster,members,notices) {
   const ids = members.map(member => member.id);
-  const [requests,goals,checks] = await Promise.all([
-    checked(db.from('kokugo_requests').select('*').in('member_id',ids)),
+  const [goals,checks] = await Promise.all([
     checked(db.from('kokugo_goals').select('*').in('member_id',ids)),
     checked(db.from('kokugo_checks').select('*').in('member_id',ids))
   ]);
@@ -306,7 +304,7 @@ async function drawMembers(roster,members,notices) {
   const search = input(tools,'生徒を検索','student-search',{type:'search',value:rosterSearch});
   const sortLabel = el('label','並べ替え');
   const sort = el('select');
-  for (const [value,label] of [['name','名前順'],['late','期限超過が多い順'],['pending','連携申請がある順']]) {
+  for (const [value,label] of [['name','名前順'],['late','期限超過が多い順']]) {
     const option = el('option',label);
     option.value = value;
     option.selected = rosterSort === value;
@@ -318,10 +316,8 @@ async function drawMembers(roster,members,notices) {
   body.append(tools,list);
   const items = members.map(member => {
     const doneIds = new Set(checks.filter(row => row.member_id === member.id && row.done).map(row => row.notice_id));
-    const pending = member.student_id ? [] : requests.filter(row => row.member_id === member.id);
     return {
       member,
-      pending,
       doneIds,
       goal:goals.find(row => row.member_id === member.id)?.goal,
       done:homework.filter(row => doneIds.has(row.id)).length,
@@ -334,7 +330,6 @@ async function drawMembers(roster,members,notices) {
     const visible = items.filter(row => row.member.label.toLocaleLowerCase('ja').includes(rosterSearch.trim().toLocaleLowerCase('ja')));
     visible.sort((a,b) => {
       if (rosterSort === 'late') return b.late - a.late || nameOrder(a,b);
-      if (rosterSort === 'pending') return Number(Boolean(b.pending.length)) - Number(Boolean(a.pending.length)) || nameOrder(a,b);
       return nameOrder(a,b);
     });
     if (!visible.length) list.append(el('p','該当する生徒がいません。','muted'));
@@ -345,13 +340,13 @@ async function drawMembers(roster,members,notices) {
   drawList();
 }
 function memberCard(row,homework,today) {
-  const {member,pending,doneIds,goal,done,late} = row;
+  const {member,doneIds,goal,done,late} = row;
   const card = el('details','','member-card');
   const summary = el('summary');
   const heading = el('span','','member-heading');
   const badges = el('span','','member-badges');
-  const state = member.student_id ? '利用中' : pending.length ? '承認待ち' : '未連携';
-  badges.append(el('span',state,'badge '+(member.student_id ? 'ok' : pending.length ? 'wait' : '')));
+  const state = member.student_id ? '利用中' : '初回ログイン待ち';
+  badges.append(el('span',state,'badge '+(member.student_id ? 'ok' : 'wait')));
   if (late) badges.append(el('span','期限超過 '+late+'件','badge late'));
   heading.append(el('span',member.label,'member-name'),badges);
   summary.append(heading);
@@ -396,17 +391,6 @@ function memberCard(row,homework,today) {
     }
   });
   action('リンク・QR',parent => showQR(parent,member));
-  if (pending.length) action('申請を確認',parent => {
-    for (const request of pending) {
-      parent.append(button('確認番号 '+accountCode(request.student_id)+' を連携',async () => {
-        if (!confirm('生徒本人の画面に同じ確認番号が表示されていますか？')) return;
-        await checked(db.from('kokugo_members').update({student_id:request.student_id})
-          .eq('id',member.id).is('student_id',null).select('id').single());
-        await render();
-        return '生徒のマイページを連携しました。';
-      },'secondary'));
-    }
-  });
   const content = el('div','','member-content');
   content.append(actions,panel);
   card.append(content);
@@ -420,25 +404,16 @@ function memberCard(row,homework,today) {
 }
 async function studentPage() {
   let query = db.from('kokugo_members').select('id,label,class_id').eq('student_id',user.id);
-  if (invite) query = query.eq('id',invite);
-  const members = await checked(query);
-  if (!members.length) {
-    if (!invite) return empty('先生から配られたマイページのQRを開いてください。');
-    if (!/^[0-9a-f-]{36}$/i.test(invite)) return empty('招待リンクを確認してください。');
-    const join = section('初回のマイページ連携');
-    const requests = await checked(db.from('kokugo_requests').select('member_id').eq('member_id',invite).eq('student_id',user.id));
-    if (requests.length) {
-      join.append(el('p','先生に確認番号を見せてください。承認されたら「最新の情報を表示」を押してください。'));
-      join.append(el('strong',accountCode(user.id)));
-    } else {
-      join.append(el('p','申請すると確認番号が表示されます。先生に番号を見せて連携してください。'));
-      join.append(button('マイページの利用を申請',async () => {
-        await checked(db.from('kokugo_requests').insert({member_id:invite}));
-        await render();
-      }));
+  if (invite) {
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(invite)) {
+      return empty('招待リンクを確認してください。');
     }
-    return;
+    const linked = await checked(db.rpc('kokugo_claim_member',{p_member:invite}));
+    if (!linked) return empty('このアカウントでは開けません。生徒本人のアカウントと、先生から配られたQRを確認してください。');
+    query = query.eq('id',invite);
   }
+  const members = await checked(query);
+  if (!members.length) return empty('先生から配られたマイページのQRを開いてください。');
   if (!invite && members.length > 1) {
     const picker = section('マイページを選ぶ');
     for (const member of members) {
