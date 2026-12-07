@@ -156,6 +156,31 @@ function showQR(parent, member) {
     }
   },'secondary'));
 }
+function hasNoticeContent(notice) {
+  return Boolean(notice.homework || notice.kanji || notice.kanji_pdf_name);
+}
+function openKanjiPdf(notice,container) {
+  const open = button('漢字テストのPDFを開く',async () => {
+    const tab = window.open('about:blank','_blank');
+    if (tab) tab.opener = null;
+    try {
+      const encoded = teacher
+        ? (await checked(db.from('kokugo_notices').select('kanji_pdf_data').eq('id',notice.id).single())).kanji_pdf_data
+        : await checked(db.rpc('kokugo_read_kanji_pdf',{p_member:studentPageKey,p_notice:notice.id}));
+      if (!encoded) alertUser('PDFが見つかりません。ページを更新してください。');
+      const bytes = Uint8Array.from(atob(encoded),character => character.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+      const link = el('a','PDFを開く','button secondary');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      open.replaceWith(link);
+      if (tab) tab.location.replace(url);
+      else return 'PDFを読み込みました。「PDFを開く」を押してください。';
+    } catch (error) { tab?.close(); throw error; }
+  },'secondary');
+  container.append(open);
+}
 function noticeCard(notice) {
   const card = el('article');
   card.append(el('h3',dateText(notice.lesson)+' の授業'));
@@ -163,11 +188,12 @@ function noticeCard(notice) {
     ['宿題','homework','due','提出日','box'],
     ['漢字小テスト','kanji','test','実施日','box kanji']
   ]) {
-    if (!notice[key]) continue;
+    if (!notice[key] && !(key === 'kanji' && notice.kanji_pdf_name)) continue;
     const item = el('div','',style);
     item.append(el('strong',label));
     if (dateKey && notice[dateKey]) item.append(el('p',dateLabel+' '+dateText(notice[dateKey])));
-    item.append(el('p',notice[key]));
+    if (notice[key]) item.append(el('p',notice[key]));
+    if (key === 'kanji' && notice.kanji_pdf_name) openKanjiPdf(notice,item);
     card.append(item);
   }
   return card;
@@ -215,7 +241,7 @@ async function teacherPage() {
   setup.fold.querySelector('summary').textContent = 'クラス設定 · '+current.title;
   const [members,notices] = await Promise.all([
     checked(db.from('kokugo_members').select('*').eq('class_id',current.id).order('label')),
-    checked(db.from('kokugo_notices').select('*').eq('class_id',current.id).order('lesson',{ascending:false}))
+    checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name').eq('class_id',current.id).order('lesson',{ascending:false}))
   ]);
   const tabs = el('nav','','teacher-tabs');
   tabs.setAttribute('aria-label','先生用画面');
@@ -251,7 +277,7 @@ async function teacherPage() {
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
   drawNoticeEditor(current,noticesView);
-  const published = notices.filter(notice => notice.homework || notice.kanji);
+  const published = notices.filter(hasNoticeContent);
   const history = teacherFold(noticesView,'公開中のお知らせ · '+published.length+'件',!draft).body;
   for (const notice of published) {
     const saved = teacherFold(history,dateText(notice.lesson)+' の授業');
@@ -271,9 +297,26 @@ function drawNoticeEditor(current,parent) {
   editor.fold.id = 'notice-editor';
   const {node,save} = form(editor.body,draft ? '変更を公開' : '公開する',async values => {
     const row = Object.fromEntries(fields.map(key => [key,values[key].trim()]));
-    if (!(row.homework || row.kanji)) alertUser('宿題または漢字小テストの範囲を入力してください。');
+    const pdf = values.kanjiPdf;
+    if (pdf?.name) {
+      if (pdf.size > 5 * 1024 * 1024) alertUser('PDFは5 MB以下にしてください。');
+      const header = await pdf.slice(0,5).text();
+      if (header !== '%PDF-') alertUser('PDFファイルを選んでください。');
+      row.kanji_pdf_name = pdf.name.slice(0,180);
+      row.kanji_pdf_data = await new Promise((resolve,reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(pdf);
+      });
+    } else if (values.removePdf) {
+      row.kanji_pdf_name = null;
+      row.kanji_pdf_data = null;
+    }
+    const pdfName = Object.hasOwn(row,'kanji_pdf_name') ? row.kanji_pdf_name : draft?.kanji_pdf_name;
+    if (!(row.homework || row.kanji || pdfName)) alertUser('宿題、漢字テストの範囲、PDFのいずれかを入力してください。');
     row.due = row.homework && row.due ? row.due : null;
-    row.test = row.kanji && row.test ? row.test : null;
+    row.test = (row.kanji || pdfName) && row.test ? row.test : null;
     if (draft) await checked(db.from('kokugo_notices').update(row).eq('id',draft.id).select('id').single());
     else await checked(db.from('kokugo_notices').insert({...row,class_id:current.id}));
     draft = null;
@@ -287,6 +330,13 @@ function drawNoticeEditor(current,parent) {
   }
   for (const [label,key,max] of [['宿題の内容','homework',2000],['漢字小テストの範囲','kanji',2000]]) {
     input(node,label,key,{multiline:true,max,value:draft?.[key]});
+  }
+  const pdf = input(node,'授業前の漢字テストPDF（5 MBまで）','kanjiPdf',{type:'file'});
+  pdf.accept = '.pdf,application/pdf';
+  if (draft?.kanji_pdf_name) {
+    node.append(el('p','添付中　'+draft.kanji_pdf_name,'muted'));
+    const remove = input(node,'添付PDFを外す','removePdf',{type:'checkbox'});
+    remove.parentElement.classList.add('check');
   }
   node.append(save);
   if (draft) node.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
@@ -329,6 +379,14 @@ function memberCard(member) {
   return card;
 }
 const dailyWriting = [
+  ["失敗の原因をツイキュウした。","追究",null,["追及","追求","追給"]],
+  ["風が強くなり、試合の続行をダンネンした。","断念",null,["断燃","段念","断撚"]],
+  ["互いの主張の違いがケンチョになった。","顕著",null,["賢著","顕緒","健著"]],
+  ["採算を考え、出店の規模をシュクショウした。","縮小",null,["縮少","粛正","縮称"]],
+  ["話し合いでは話題が本題からダッセンした。","脱線",null,["脱戦","脱選","断線"]],
+  ["見通しが立たないため、計画をホリュウした。","保留",null,["保流","補留","保有"]],
+  ["地域の代表を地元の団体からハケンした。","派遣",null,["覇権","発見","派検"]],
+  ["図面を見ながら装置のコウゾウを確かめた。","構造",null,["構想","講造","厚相"]],
   ["川の本流にシリュウが合流する。","支流",null,["主流","水流","潮流"]],
   ["事故を防ぐため、点検をテッテイする。","徹底",null,["撤底","徹定","適徹"]],
   ["国会で予算案のシンギが始まった。","審議",null,["真偽","信義","審義"]],
@@ -345,18 +403,64 @@ const dailyWriting = [
   ["委員長にふさわしい人物をスイセンする。","推薦",null,["水洗","垂線","推挙"]],
   ["立替分の交通費をセイサンする。","精算",null,["生産","清算","成算"]],
   ["声明では政府の対応をキュウダンした。","糾弾",null,["球団","旧壇","救談"]],
-  ["失敗の原因をツイキュウした。","追究",null,["追及","追求","追給"]],
-  ["風が強くなり、試合の続行をダンネンした。","断念",null,["断燃","段念","断撚"]],
-  ["互いの主張の違いがケンチョになった。","顕著",null,["賢著","顕緒","健著"]],
-  ["採算を考え、出店の規模をシュクショウした。","縮小",null,["縮少","粛正","縮称"]],
-  ["話し合いでは話題が本題からダッセンした。","脱線",null,["脱戦","脱選","断線"]],
-  ["見通しが立たないため、計画をホリュウした。","保留",null,["保流","補留","保有"]],
-  ["地域の代表を地元の団体からハケンした。","派遣",null,["覇権","発見","派検"]],
-  ["図面を見ながら装置のコウゾウを確かめた。","構造",null,["構想","講造","厚相"]]
+  ["二つの事件は偶然に時期がイッチした。","一致",null,["一知","逸致","一地"]],
+  ["制度の運用に見直すべきヨチがある。","余地",null,["予知","与地","余知"]],
+  ["薬が効き、症状はカンワされた。","緩和",null,["寛和","勘和","緩話"]],
+  ["現在の契約をカイジョする。","解除",null,["改除","解序","開所"]],
+  ["台風に備えて物資をビチクする。","備蓄",null,["備畜","微蓄","備築"]],
+  ["開発計画が自然環境に及ぼす影響をケネンする。","懸念",null,["懸年","権念","賢念"]],
+  ["地域の古い資料を後世のためにホゾンする。","保存",null,["補存","保全","保尊"]],
+  ["休館に伴い、行事をエンキする。","延期",null,["延記","演技","遠忌"]],
+  ["新しい技術を取り入れて作業をコウリツ化した。","効率",null,["公立","高率","効律"]],
+  ["活動の意義を地域の人にシュウチする。","周知",null,["羞恥","衆知","周置"]],
+  ["議論で相手の意見の一部をヨウニンした。","容認",null,["要人","用人","容任"]],
+  ["森の奥に調査のキョテンを設ける。","拠点",null,["虚点","起点","居点"]],
+  ["議会で条例の改正案がカケツされた。","可決",null,["解決","欠決","加決"]],
+  ["説明を聞き、方針へのギネンが深まった。","疑念",null,["議念","疑年","義念"]],
+  ["資料を根拠に仮説をリッショウした。","立証",null,["立商","立唱","立照"]],
+  ["作業開始の時刻をゲンシュする。","厳守",null,["厳主","原種","元首"]],
+  ["この作品は若者の心情をビョウシャしている。","描写",null,["苗写","描射","病舎"]],
+  ["異なる資料をショウゴウして記録を確かめる。","照合",null,["称号","照号","商号"]],
+  ["学校は話し合いを通して生徒のジシュ性を伸ばす。","自主",null,["自首","自守","次主"]],
+  ["検査機器の角度をチョウセイした。","調整",null,["調製","調正","調成"]],
+  ["原料を混ぜて薬品をチョウセイした。","調製",null,["調整","調正","調成"]],
+  ["国が災害対策の費用をホジョした。","補助",null,["補序","捕助","保序"]],
+  ["限られた資料から結果をスイソクした。","推測",null,["推則","水測","追測"]],
+  ["努力して弱点をコクフクした。","克服",null,["克復","刻服","国服"]],
+  ["必要な人員がジュウソクしている。","充足",null,["従属","重足","充促"]],
+  ["道路の開通で交通のベンギが図られた。","便宜",null,["便義","弁宜","弁義"]],
+  ["荷物の運搬を専門の業者にイライした。","依頼",null,["委頼","異来","依来"]],
+  ["計画の実施について責任者のショウニンを得た。","承認",null,["証人","商人","承任"]],
+  ["伸び悩んでいた売上にゾウカの兆しが見えた。","増加",null,["増価","造花","増課"]],
+  ["法律に違反した事業者にショブンを下す。","処分",null,["所分","初文","書文"]],
+  ["資料の誤りを指摘して訂正をウナガす。","促",null,["即","速","急"]],
+  ["部品の品質をキンイツに保つ。","均一",null,["近一","均逸","欽一"]],
+  ["観測所で地震の震源をトクテイした。","特定",null,["得定","特訂","特邸"]],
+  ["突然の知らせにドウヨウした。","動揺",null,["同様","童謡","動用"]],
+  ["運営方法の改善をテイアンする。","提案",null,["定案","訂案","提安"]],
+  ["成果が出るまで努力をイジする。","維持",null,["意地","異字","維治"]],
+  ["画家が作品に自然への愛情をトウエイした。","投影",null,["投映","当影","登映"]],
+  ["代わりとなる手段をモサクする。","模索",null,["模策","模作","摸作"]],
+  ["引退を機に後継者へ役目をユズる。","譲",null,["攘","穣","壌"]],
+  ["判断を誤ったことを深くコウカイした。","後悔",null,["公開","航海","後解"]],
+  ["小さな失敗から多くのキョウクンを得た。","教訓",null,["教勲","教君","教群"]],
+  ["利益の一部を地域にカンゲンする。","還元",null,["漢言","甘言","換原"]],
+  ["支援の申し出を丁重にジタイした。","辞退",null,["事態","自体","辞滞"]],
+  ["行政は住民の不安をカイショウするため説明会を開いた。","解消",null,["解章","改正","快勝"]],
+  ["原材料費の値上がりが事業をアッパクした。","圧迫",null,["圧博","圧白","圧泊"]],
+  ["地形の特徴をヒカクするため、複数の地図を用意した。","比較",null,["比角","比閣","比画"]],
+  ["長期休館を経て展覧会をサイカイした。","再開",null,["再会","最下位","再改"]],
+  ["粘り強く話し合って事態をダカイする。","打開",null,["打改","打解","打戒"]],
+  ["主張を裏づける客観的なショウコを示す。","証拠",null,["証居","照拠","証個"]],
+  ["実験データの変化をキロクする。","記録",null,["記緑","紀録","記禄"]],
+  ["当事者間の交渉がケツレツした。","決裂",null,["結列","欠列","決列"]],
+  ["争いを解決するため第三者がチュウサイした。","仲裁",null,["中裁","仲載","注釈"]],
+  ["返却期限を過ぎた本のヘンキャクを求める。","返却",null,["返脚","変却","返客"]],
+  ["交通機関のダイヤをカイセイする。","改正",null,["開成","快晴","改製"]],
+  ["先生が事前に予定をツウチした。","通知",null,["通智","通治","通置"]],
+  ["それぞれの事情にハイリョして担当を決める。","配慮",null,["廃慮","配虜","背慮"]]
 ];
 const dailyReading = [
-  ["双方の主張に大きな【隔たり】がある。","へだたり",null,["わだかまり","しきり","さえぎり"]],
-  ["今後の課題について【忌憚】のない意見を求めた。","きたん",null,["きだん","いだん","きねん"]],
   ["会の進め方について【折衷】案を提案した。","せっちゅう",null,["せっしょう","せっそう","せっこう"]],
   ["院内の掲示を【刷新】した。","さっしん",null,["さつしん","せっしん","さっしょう"]],
   ["対立が続き、話し合いが【膠着】した。","こうちゃく",null,["こちゃく","のうちゃく","こうしゃく"]],
@@ -378,7 +482,65 @@ const dailyReading = [
   ["難しい条件のなかで互いに【妥協】した。","だきょう",null,["だぎょう","たきょう","だきょ"]],
   ["事故の【顛末】を報告書にまとめる。","てんまつ",null,["てんすえ","ちんまつ","こんまつ"]],
   ["交渉で双方が少しずつ【譲歩】した。","じょうほ",null,["じょうふ","ゆずほ","しょうほ"]],
-  ["社会情勢の変化を事前に【察知】した。","さっち",null,["さつち","さっし","さくち"]]
+  ["社会情勢の変化を事前に【察知】した。","さっち",null,["さつち","さっし","さくち"]],
+  ["双方の主張に大きな【隔たり】がある。","へだたり",null,["わだかまり","しきり","さえぎり"]],
+  ["今後の課題について【忌憚】のない意見を求めた。","きたん",null,["きだん","いだん","きねん"]],
+  ["話し合いが進むにつれて対立が【顕在】化した。","けんざい",null,["げんざい","けんさい","けんそん"]],
+  ["急激な円安の進行を【抑制】する。","よくせい",null,["おくせい","よくぜい","よくしょう"]],
+  ["干ばつのため水資源が【枯渇】した。","こかつ",null,["こうかつ","こけつ","こかち"]],
+  ["科学の進歩は社会に【恩恵】をもたらした。","おんけい",null,["おんえ","おんげい","いんけい"]],
+  ["小さな地域の課題にも【真摯】に向き合う。","しんし",null,["しんじ","まし","しんしつ"]],
+  ["【著しい】変化が観測された。","いちじるしい",null,["めざましい","はなはだしい","いさましい"]],
+  ["この子の好奇心を家庭で【培う】。","つちかう",null,["やしなう","うやまう","つくろう"]],
+  ["異なる文化を互いに【尊ぶ】。","とうとぶ",null,["うやまう","したう","あがめる"]],
+  ["景気の動向を的確に【捉える】。","とらえる",null,["かかえる","すえる","こらえる"]],
+  ["見方によって物事の印象が【覆る】。","くつがえる",null,["おおる","ひるがえる","かえりみる"]],
+  ["不確かな情報を安易に【鵜呑み】にする。","うのみ",null,["とりのみ","うのみこみ","からすのみ"]],
+  ["例外として参加を【免除】された。","めんじょ",null,["めんしょう","めんよ","めんそ"]],
+  ["約束を守ることが信頼の【礎】となる。","いしずえ",null,["いしがき","いしぶみ","いわお"]],
+  ["地域によって環境は【一様】ではない。","いちよう",null,["いっよう","いちしょう","ひとよう"]],
+  ["対策は費用と効果を【勘案】して決める。","かんあん",null,["がんあん","かんなん","かんげん"]],
+  ["両国間で艦船が【往来】する。","おうらい",null,["こうらい","おうれい","おうれ"]],
+  ["薄暗い館内で目を【凝らす】。","こらす",null,["すます","そらす","てらす"]],
+  ["相手の立場を【慮る】ことも大切だ。","おもんぱかる",null,["こころがける","うけたまわる","おもいやる"]],
+  ["次の行動を促す【示唆】を得る。","しさ",null,["じさ","ししゅん","ししゃ"]],
+  ["成果が翌年度の事業に【波及】した。","はきゅう",null,["はぎゅう","はきょう","はっきゅう"]],
+  ["地域社会が停滞から【脱却】した。","だっきゃく",null,["だっきょう","だつぎゃく","だんきゃく"]],
+  ["学校と地域が互いに不足を【補う】。","おぎなう",null,["つぐなう","やしなう","そこなう"]],
+  ["これ以上の負担を住民に【強いる】。","しいる",null,["ようる","むくいる","おいる"]],
+  ["川沿いの道を【迂回】して目的地に着いた。","うかい",null,["うえ","かかい","ゆかい"]],
+  ["急な変更に対する参加者の【反響】は大きかった。","はんきょう",null,["はんこう","はんきゅう","ばんきょう"]],
+  ["危険を冒す【無謀】な計画は中止した。","むぼう",null,["むほう","むもう","ぶぼう"]],
+  ["水面に浮いた木片が岸に【漂着】した。","ひょうちゃく",null,["ひょうじゃく","ふちゃく","ひょうしゃく"]],
+  ["子どもたちの意見を【傾聴】する。","けいちょう",null,["きょうちょう","けいしょう","けいじょう"]],
+  ["課題を【俯瞰】して全体像をつかむ。","ふかん",null,["ふこう","ふけん","ふせん"]],
+  ["聞き手の注意を【喚起】する。","かんき",null,["かんぎ","えんき","かんけい"]],
+  ["提案の核心を【端的】に説明する。","たんてき",null,["はしてき","たんせき","たんてい"]],
+  ["作業量が一人に【偏る】。","かたよる",null,["よじる","かたむく","ひるがえる"]],
+  ["災害が交通網を【寸断】した。","すんだん",null,["すんたん","そんだん","ずんだん"]],
+  ["村には独自の【慣習】が残る。","かんしゅう",null,["かんじゅう","がんしゅう","かんしゅ"]],
+  ["よい機会を【逸する】。","いっする",null,["いつする","のがする","てっする"]],
+  ["実験の前提を【吟味】する。","ぎんみ",null,["きんみ","がんみ","ぎんび"]],
+  ["前任者の功績を後任も【踏襲】した。","とうしゅう",null,["ふしゅう","とうりゅう","どうしゅう"]],
+  ["渡り鳥が列をなして【飛翔】する。","ひしょう",null,["ひこう","ひじょう","ひそう"]],
+  ["新しい住民を【排斥】する動きに反対した。","はいせき",null,["はいきん","ばいせき","はいそ"]],
+  ["梱包材には衝撃を和らげる【緩衝】材を使った。","かんしょう",null,["かしょう","がんしょう","かんじょう"]],
+  ["会議で新しい企画を【発案】した。","はつあん",null,["はっなん","ほつあん","はっけん"]],
+  ["安全を【脅かす】事態に備える。","おびやかす",null,["おどろかす","なだめる","せかす"]],
+  ["井戸の水に生活用水を【依存】している。","いぞん",null,["いしょう","いじゅん","えそん"]],
+  ["工事会社が作業を地元の業者に【委託】した。","いたく",null,["いしょく","ゆだく","いたっ"]],
+  ["歴代の受賞作を【網羅】した資料をそろえる。","もうら",null,["あみら","ぼうら","もうろ"]],
+  ["飾りを減らした【簡素】な部屋。","かんそ",null,["がんそ","かんす","けんそ"]],
+  ["言葉が伝える内容を自分で【咀嚼】する。","そしゃく",null,["そさく","そうしゃく","しょしゃく"]],
+  ["環境の悪化が農作物の生育を【阻害】した。","そがい",null,["しょがい","そかい","じょがい"]],
+  ["予算について【暫定】的な案を示した。","ざんてい",null,["さんてい","ぜんてい","せんてい"]],
+  ["目を閉じて静かに【黙想】する。","もくそう",null,["ぼくそう","もくしょう","もっそう"]],
+  ["親しい者にも礼儀を【怠らない】。","おこたらない",null,["あなどらない","さぼらない","けだるくない"]],
+  ["先入観を持たず【虚心】に耳を傾ける。","きょしん",null,["こしん","きょうしん","きょじん"]],
+  ["各自の報告を【端緒】として調査を始めた。","たんしょ",null,["たんちょ","はしお","たんお"]],
+  ["互いに手を貸して作業を【円滑】に進める。","えんかつ",null,["えんがつ","えんこつ","えんすべ"]],
+  ["決勝進出が決まり、選手の気分が【高揚】した。","こうよう",null,["こうとう","たかよう","こうおう"]],
+  ["失敗を【糧】として次の目標に向かう。","かて",null,["たね","そなえ","いしずえ"]]
 ];
 const dailyGrammar = [
   ['「弟は【ゆっくり】歩いた。」【 】の品詞を答えなさい。','副詞','「歩いた」を修飾し、歩き方を表す自立語です。'],
@@ -483,8 +645,8 @@ function dailySet(today) {
   const day = dayIndex(today) - dayIndex('2026-12-07');
   const pick = (items,index) => items[((index % items.length)+items.length)%items.length];
   return [
-    {title:'漢字の書き取り',instruction:'カタカナを漢字に直しなさい。',entry:pick(dailyWriting,day+16)},
-    {title:'漢字の読み',instruction:'【 】の読みをひらがなで答えなさい。',entry:pick(dailyReading,day+2)},
+    {title:'漢字の書き取り',instruction:'カタカナを漢字に直しなさい。',entry:pick(dailyWriting,day)},
+    {title:'漢字の読み',instruction:'【 】の読みをひらがなで答えなさい。',entry:pick(dailyReading,day)},
     {title:'文法',entry:pick(dailyGrammar,day*2)},
     {title:'文法',entry:pick(dailyGrammar,day*2+1)}
   ];
