@@ -34,6 +34,9 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .class-actions button{margin:0}
 .class-actions .danger{color:#922b35;border-color:#922b35}
 .class-rename{margin-top:12px}
+.kanji-catalog{margin:12px 0;padding:11px;border:1px solid #cbd9ed;border-radius:8px;background:#f2f6fb}
+.kanji-catalog summary{font-weight:700;color:#233e70}
+.kanji-catalog .grid{margin-top:10px}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -474,14 +477,17 @@ function drawPdfEditor(parent,notice,{label,column,index,legacy = false}) {
       attachments.append(line);
     }
   }
-  picker.onchange = () => {
-    pending.push(...picker.files);
-    picker.value = '';
+  function enqueue(files) {
+    pending.push(...files);
     drawAttachments();
+  }
+  picker.onchange = () => {
+    enqueue(picker.files);
+    picker.value = '';
   };
   drawAttachments();
 
-  return async row => {
+  async function collect(row) {
     const queued = [...pending];
     const excluded = new Set(removed);
     if (!(queued.length || excluded.size)) return existing.length;
@@ -509,14 +515,85 @@ function drawPdfEditor(parent,notice,{label,column,index,legacy = false}) {
       row.kanji_pdf_data = null;
     }
     return count;
-  };
+  }
+  return {collect,enqueue};
+}
+function drawKanjiCatalog(parent,classTitle,enqueue) {
+  const panel = el('details','','kanji-catalog');
+  panel.append(el('summary','教材から漢字テスト・解答を添付'));
+  const grid = el('div','','grid');
+  function selectField(label,options) {
+    const wrapper = el('label',label);
+    const select = el('select');
+    for (const [value,title] of options) {
+      const option = el('option',title);
+      option.value = value;
+      select.append(option);
+    }
+    wrapper.append(select);
+    grid.append(wrapper);
+    return select;
+  }
+  const grade = selectField('学年',[['2','中2'],['3','中3']]);
+  grade.value = /中学?[2２](?![0-9０-９])/.test(classTitle) ? '2' : '3';
+  const unit = selectField('テストの回',[]);
+  const kind = selectField('添付するPDF',[['question','問題だけ'],['answer','解答だけ'],['both','問題と解答']]);
+  const status = el('p','','muted');
+  status.setAttribute('role','status');
+  let catalog;
+  let loading = false;
+  const add = button('選んだPDFを添付',async () => {
+    const selected = catalog?.find(row => row.grade === Number(grade.value) && row.unit === Number(unit.value));
+    if (!selected) alertUser('添付するテストを選んでください。');
+    const types = kind.value === 'both' ? ['question','answer'] : [kind.value];
+    const data = await checked(db.from('kokugo_kanji_catalog').select(types.map(type => type+'_pdf').join(','))
+      .eq('grade',selected.grade).eq('unit',selected.unit).single());
+    const files = types.map(type => {
+      const pdf = data[type+'_pdf'];
+      if (!pdf) alertUser('教材のPDFを読み込めませんでした。');
+      const bytes = Uint8Array.from(atob(pdf),character => character.charCodeAt(0));
+      const title = selected.title.replace(/[\/／]/g,'・');
+      const name = '中'+selected.grade+' 第'+String(selected.unit).padStart(2,'0')+'回 '+title+
+        (type === 'question' ? '（問題）' : '（解答）')+'.pdf';
+      return new File([bytes],name,{type:'application/pdf'});
+    });
+    enqueue(files);
+    return 'PDFを添付しました。「公開する」または「変更を公開」で生徒に表示されます。';
+  },'secondary');
+  function showUnits() {
+    unit.replaceChildren();
+    for (const row of (catalog || []).filter(row => row.grade === Number(grade.value))) {
+      const option = el('option','第'+row.unit+'回 '+row.title);
+      option.value = String(row.unit);
+      unit.append(option);
+    }
+    unit.disabled = !unit.options.length;
+    add.disabled = unit.disabled;
+  }
+  async function loadCatalog() {
+    if (catalog || loading) return;
+    loading = true;
+    status.textContent = '教材を読み込み中…';
+    try {
+      catalog = await checked(db.from('kokugo_kanji_catalog').select('grade,unit,title').order('grade').order('unit'));
+      status.textContent = catalog.length ? '' : '教材はまだ登録されていません。';
+      showUnits();
+    } catch {
+      status.textContent = '教材を読み込めませんでした。閉じてから開くと再試行できます。';
+    } finally { loading = false; }
+  }
+  grade.onchange = showUnits;
+  panel.addEventListener('toggle',() => { if (panel.open) loadCatalog(); });
+  panel.append(grid,add,status);
+  parent.append(panel);
+  showUnits();
 }
 function drawNoticeEditor(current,parent) {
   const editor = teacherFold(parent,draft ? 'お知らせを編集' : 'お知らせを作成',Boolean(draft));
   editor.fold.id = 'notice-editor';
   const {node,save} = form(editor.body,draft ? '変更を公開' : '公開する',async values => {
     const row = Object.fromEntries(fields.map(key => [key,values[key].trim()]));
-    const [homeworkPdfCount,kanjiPdfCount] = await Promise.all([saveHomeworkPdfs(row),saveKanjiPdfs(row)]);
+    const [homeworkPdfCount,kanjiPdfCount] = await Promise.all([homeworkPdfs.collect(row),kanjiPdfs.collect(row)]);
     const homeworkPresent = row.homework || homeworkPdfCount;
     const kanjiPresent = row.kanji || kanjiPdfCount;
     if (!(homeworkPresent || kanjiPresent)) alertUser('宿題、漢字テストの範囲、PDFのいずれかを入力してください。');
@@ -536,12 +613,15 @@ function drawNoticeEditor(current,parent) {
   for (const [label,key,max] of [['宿題の内容','homework',2000],['漢字小テストの範囲','kanji',2000]]) {
     input(node,label,key,{multiline:true,max,value:draft?.[key]});
   }
-  const saveHomeworkPdfs = drawPdfEditor(node,draft,{
+  const homeworkPdfs = drawPdfEditor(node,draft,{
     label:'宿題PDF',column:'homework_pdfs',index:'homework_pdf_index'
   });
-  const saveKanjiPdfs = drawPdfEditor(node,draft,{
+  const catalog = el('div');
+  node.append(catalog);
+  const kanjiPdfs = drawPdfEditor(node,draft,{
     label:'授業前の漢字テストPDF',column:'kanji_pdfs',index:'kanji_pdf_index',legacy:true
   });
+  drawKanjiCatalog(catalog,current.title,kanjiPdfs.enqueue);
   node.append(save);
   if (draft) node.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
 }
