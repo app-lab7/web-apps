@@ -31,6 +31,8 @@ small,.hint{color:#465978}small{display:block}.hint{margin-top:0}.item{border-ra
 </div>
 <label>宿題の内容 <textarea name="homework" maxlength="240" placeholder="教材名、ページ、取り組む問題など"></textarea></label>
 <label>漢字小テストの範囲 <textarea name="kanji" maxlength="240" placeholder="教材名、ページ、番号など"></textarea></label>
+<label>今日の問題 <textarea name="question" maxlength="600" placeholder="生徒に出す問題を入力"></textarea></label>
+<label>今日の問題の解答 <textarea name="answer" maxlength="600" placeholder="生徒が「解答を見る」を開くと表示されます"></textarea></label>
 <div class="actions"><button>保存する</button><button type="button" id="cancel" class="secondary" hidden>編集をやめる</button></div>
 </form>
 </section>
@@ -50,7 +52,7 @@ const params = new URLSearchParams(location.search);
 const teacher = params.get('mode') === 'teacher';
 const storageKey = 'kokugo-plan-notices-v1';
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-const fields = ['lesson', 'due', 'test', 'homework', 'kanji'];
+const fields = ['lesson', 'due', 'test', 'homework', 'kanji', 'question', 'answer'];
 const find = id => document.getElementById(id);
 const editor = find('editor');
 const notices = find('notices');
@@ -72,7 +74,8 @@ function valid(list) {
   return Array.isArray(list) && list.every(entry => entry && typeof entry.id === 'string' &&
     datePattern.test(entry.lesson) && ['due','test'].every(field => entry[field] === '' || datePattern.test(entry[field])) &&
     ['homework','kanji'].every(field => typeof entry[field] === 'string' && entry[field].length <= 240) &&
-    (entry.homework || entry.kanji));
+    ['question','answer'].every(field => entry[field] === undefined || (typeof entry[field] === 'string' && entry[field].length <= 600)) &&
+    (entry.homework || entry.kanji || entry.question));
 }
 const payload = new URLSearchParams(location.hash.slice(1)).get('n');
 try {
@@ -149,13 +152,22 @@ function render() {
     card.append(element('h2', dateText(entry.lesson) + 'の授業', 'notice-date'));
     if (entry.homework) card.append(item('宿題', entry.homework, entry.due, '提出日', ''));
     if (entry.kanji) card.append(item('漢字小テスト', entry.kanji, entry.test, '実施日', 'quiz'));
+    if (entry.question) {
+      const question = item('今日の問題', entry.question, '', '', '');
+      if (entry.answer) {
+        const answer = element('details');
+        answer.append(element('summary', '解答を見る'), element('p', entry.answer));
+        question.append(answer);
+      }
+      card.append(question);
+    }
     if (teacher) {
       const actions = element('div', '', 'actions entry-actions');
       const edit = element('button', '編集', 'secondary');
       const remove = element('button', '削除', 'secondary');
       edit.onclick = () => {
         editing = entry.id;
-        for (const field of fields) editor.elements[field].value = entry[field];
+        for (const field of fields) editor.elements[field].value = entry[field] || '';
         find('cancel').hidden = false;
         find('form-title').textContent = 'お知らせを編集';
         editor.elements.lesson.focus();
@@ -181,11 +193,12 @@ if (teacher) {
     event.preventDefault();
     const form = new FormData(editor);
     const entry = Object.fromEntries(fields.map(field => [field, String(form.get(field)).trim()]));
-    if (!entry.homework && !entry.kanji) {
-      editor.elements.homework.setCustomValidity('宿題か漢字小テストの範囲を入力してください。');
+    if (!entry.homework && !entry.kanji && !entry.question) {
+      editor.elements.homework.setCustomValidity('宿題、漢字小テストの範囲、今日の問題のいずれかを入力してください。');
       editor.reportValidity();
       return;
     }
+    if (!entry.question) entry.answer = '';
     if (!entry.homework) entry.due = '';
     if (!entry.kanji) entry.test = '';
     entry.id = editing || (crypto.randomUUID?.() ?? String(Date.now()));
