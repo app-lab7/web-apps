@@ -278,6 +278,16 @@ async function teacherPage() {
   });
   setup.body.prepend(select);
   setup.fold.querySelector('summary').textContent = 'クラス設定 · '+current.title;
+  const rename = form(setup.body,'クラス名を保存',async values => {
+    const title = values.classTitle.trim();
+    if (!title) alertUser('クラス名を入力してください。');
+    const renamed = await checked(db.rpc('kokugo_rename_class',{p_class:current.id,p_title:title}));
+    if (!renamed) alertUser('クラス名を変更できませんでした。担当クラスを確認してください。');
+    await render();
+    return 'クラス名を変更しました。';
+  });
+  input(rename.node,'選択中のクラス名','classTitle',{value:current.title,max:80,required:true});
+  rename.node.append(rename.save);
   const [members,notices] = await Promise.all([
     checked(db.from('kokugo_members').select('*').eq('class_id',current.id).order('label')),
     checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name,homework_pdf_index,kanji_pdf_index').eq('class_id',current.id).order('lesson',{ascending:false}))
