@@ -30,6 +30,10 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .practice-date{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end;margin-bottom:12px}
 .practice-date label,.practice-date button{margin:0}
 @media(max-width:440px){.practice-date{grid-template-columns:1fr 1fr}.practice-date label{grid-column:1/-1}}
+.class-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.class-actions button{margin:0}
+.class-actions .danger{color:#922b35;border-color:#922b35}
+.class-rename{margin-top:12px}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -251,7 +255,7 @@ async function render() {
 }
 async function teacherPage() {
   const classes = await checked(db.from('kokugo_classes').select('id,title,next_lesson_at').order('title'));
-  const setup = teacherFold(app,classes.length ? 'クラス設定' : 'クラスを作成',!classes.length);
+  const setup = teacherFold(app,classes.length ? '新しいクラスを作成' : 'クラスを作成',!classes.length);
   const {node,save} = form(setup.body,'クラスを作成',async values => {
     const name = values.title.trim();
     if (!name) alertUser('クラス名を入力してください。');
@@ -265,8 +269,12 @@ async function teacherPage() {
   if (!classes.length) return;
   const current = classes.find(row => row.id === selectedClass) || classes[0];
   selectedClass = current.id;
+  const controls = el('section');
+  app.prepend(controls);
+  const classPicker = el('label','管理中のクラス');
   const select = el('select');
-  select.setAttribute('aria-label','管理するクラス');
+  classPicker.append(select);
+  controls.append(classPicker);
   for (const row of classes) {
     const option = el('option',row.title);
     option.value = row.id;
@@ -279,9 +287,11 @@ async function teacherPage() {
     rosterSearch = '';
     await render();
   });
-  setup.body.prepend(select);
-  setup.fold.querySelector('summary').textContent = 'クラス設定 · '+current.title;
-  const rename = form(setup.body,'クラス名を保存',async values => {
+  const actions = el('div','','class-actions');
+  const renamePanel = el('div','','class-rename');
+  renamePanel.hidden = true;
+  renamePanel.id = 'class-rename';
+  const rename = form(renamePanel,'クラス名を保存',async values => {
     const title = values.classTitle.trim();
     if (!title) alertUser('クラス名を入力してください。');
     const renamed = await checked(db.rpc('kokugo_rename_class',{p_class:current.id,p_title:title}));
@@ -289,8 +299,33 @@ async function teacherPage() {
     await render();
     return 'クラス名を変更しました。';
   });
-  input(rename.node,'選択中のクラス名','classTitle',{value:current.title,max:80,required:true});
-  rename.node.append(rename.save);
+  const titleField = input(rename.node,'新しいクラス名','classTitle',{value:current.title,max:80,required:true});
+  const renameButton = button('クラス名を変更',() => {
+    renamePanel.hidden = false;
+    renameButton.setAttribute('aria-expanded','true');
+    titleField.focus();
+    titleField.select();
+  },'secondary');
+  renameButton.setAttribute('aria-controls',renamePanel.id);
+  renameButton.setAttribute('aria-expanded','false');
+  rename.node.append(rename.save,button('キャンセル',() => {
+    titleField.value = current.title;
+    renamePanel.hidden = true;
+    renameButton.setAttribute('aria-expanded','false');
+    renameButton.focus();
+  },'secondary'));
+  const deleteButton = button('クラスを削除',async () => {
+    if (!window.confirm('「'+current.title+'」を削除しますか？\n生徒一覧・お知らせ・添付PDF・先生画面の進捗が削除され、配布済みの生徒用QRは無効になります。元に戻せません。')) return;
+    const deleted = await checked(db.rpc('kokugo_delete_class',{p_class:current.id}));
+    if (!deleted) alertUser('クラスを削除できませんでした。担当クラスを確認してください。');
+    selectedClass = null;
+    draft = null;
+    rosterSearch = '';
+    await render();
+    return '「'+current.title+'」を削除しました。';
+  },'secondary danger');
+  actions.append(renameButton,deleteButton);
+  controls.append(actions,renamePanel);
   const [members,notices] = await Promise.all([
     checked(db.from('kokugo_members').select('*').eq('class_id',current.id).order('label')),
     checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name,homework_pdf_index,kanji_pdf_index').eq('class_id',current.id).order('lesson',{ascending:false}))
