@@ -14,6 +14,9 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .roster-list{display:grid;gap:10px}.member-card{border:1px solid #dfd2d6;border-radius:12px;padding:12px;margin:0;background:white}.member-heading,.roster-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.member-heading h3,.roster-heading h2{margin:0}.member-heading h3{overflow-wrap:anywhere}.member-badges{display:flex;flex-wrap:wrap;gap:5px}.badge{padding:1px 8px;border-radius:999px;font-size:.82rem;font-weight:650;background:#eeeef3;color:#464257}.badge.ok{background:#e6f3ea;color:#205b3b}.badge.wait{background:#fff0d8;color:#754400}.badge.late{background:#fbe8ec;color:#862f43}
 .member-stat{margin:7px 0;color:#3d3743}.member-stat strong{color:#6d293a}.member-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}.member-actions button{margin:0;font-size:.91rem;color:#6d293a;border-color:#cbb0ba}.member-actions button[aria-expanded="true"]{background:#f5e9ed}.member-panel{margin-top:10px;border-top:1px solid #eadde2;padding-top:10px}.member-panel p{margin-bottom:7px}.member-panel p:last-child{margin-bottom:0}.member-panel input{margin-top:8px}.roster-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(125px,.5fr);gap:10px;margin:10px 0}.roster-tools label{margin:0}.roster-count{font-size:.88rem}.homework-row{padding:7px 0;border-bottom:1px solid #ede4e8}.homework-row:last-child{border-bottom:0}.homework-row p{margin:2px 0 0}.homework-row .badge{display:inline-block;margin-left:6px}
 @media(max-width:420px){.roster-tools{grid-template-columns:1fr}.member-actions button{padding:7px 9px}}
+
+.teacher-fold{background:#fff;border:1px solid #dfd2d6;border-radius:10px;margin:0 0 9px}.teacher-fold>summary,.member-card>summary{padding:9px 12px;font-weight:650;color:#683040}.teacher-fold>summary::marker,.member-card>summary::marker{color:#966575}.teacher-fold[open]>summary,.member-card[open]>summary{border-bottom:1px solid #eadde2}.teacher-fold-body{padding:10px 12px}.teacher-fold-body article{margin:0 0 8px}.teacher-fold-body article:last-child{margin-bottom:0}
+.roster-list{gap:5px}.member-card{padding:0;border-radius:9px}.member-card>summary{padding:7px 10px}.member-card>summary .member-heading{display:inline-grid;width:calc(100% - 21px);grid-template-columns:minmax(0,1fr) auto;vertical-align:middle;gap:3px 8px}.member-name{color:#20304a;overflow-wrap:anywhere}.member-stat{grid-column:1/-1;margin:0;font-size:.83rem;font-weight:400}.member-badges{justify-content:flex-end}.member-content{padding:8px 10px}.member-actions{margin-top:0}.member-panel{margin-top:8px;padding-top:8px}.teacher-fold-body .roster-tools{margin-top:0}.teacher-fold-body .teacher-fold:last-child{margin-bottom:0}
 </style>
 <header><div><p>中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -64,6 +67,14 @@ function section(title, parent = app) {
   node.append(el('h2',title));
   parent.append(node);
   return node;
+}
+function teacherFold(parent,label,open = false) {
+  const fold = el('details','','teacher-fold');
+  const body = el('div','','teacher-fold-body');
+  fold.open = open;
+  fold.append(el('summary',label),body);
+  parent.append(fold);
+  return {fold,body};
 }
 function button(label, handler, className = '') {
   const node = el('button',label,className);
@@ -172,8 +183,8 @@ async function render() {
 }
 async function teacherPage() {
   const classes = await checked(db.from('kokugo_classes').select('id,title').order('title'));
-  const setup = section('クラス');
-  const {node,save} = form(setup,'クラスを作成',async values => {
+  const setup = teacherFold(app,classes.length ? 'クラス設定' : 'クラスを作成',!classes.length);
+  const {node,save} = form(setup.body,'クラスを作成',async values => {
     const name = values.title.trim();
     if (!name) alertUser('クラス名を入力してください。');
     const created = await checked(db.from('kokugo_classes').insert({title:name}).select('id').single());
@@ -200,7 +211,8 @@ async function teacherPage() {
     rosterSearch = '';
     await render();
   });
-  setup.prepend(select);
+  setup.body.prepend(select);
+  setup.fold.querySelector('summary').textContent = 'クラス設定 · '+current.title;
   const [members,notices] = await Promise.all([
     checked(db.from('kokugo_members').select('*').eq('class_id',current.id).order('label')),
     checked(db.from('kokugo_notices').select('*').eq('class_id',current.id).order('lesson',{ascending:false}))
@@ -223,7 +235,7 @@ async function teacherPage() {
   activate(teacherTab);
 
   const roster = el('div');
-  const registrationCard = section('生徒を追加',studentsView);
+  const registrationCard = teacherFold(studentsView,'生徒を追加',!members.length).body;
   const registration = form(registrationCard,'追加',async values => {
     const label = values.label.trim();
     if (!label) alertUser('生徒の表示名を入力してください。');
@@ -239,22 +251,24 @@ async function teacherPage() {
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
   drawNoticeEditor(current,noticesView);
-  const history = section('公開中のお知らせ',noticesView);
+  const history = teacherFold(noticesView,'公開中のお知らせ · '+notices.length+'件',!draft).body;
   for (const notice of notices) {
+    const saved = teacherFold(history,dateText(notice.lesson)+' の授業');
     const card = noticeCard(notice);
+    card.querySelector('h3').remove();
     card.append(button('編集',async () => {
       draft = notice;
       await render();
       get('notice-editor').scrollIntoView({block:'start'});
     },'secondary'));
-    history.append(card);
+    saved.body.append(card);
   }
   if (!notices.length) history.append(el('p','公開中のお知らせはありません。','muted'));
 }
 function drawNoticeEditor(current,parent) {
-  const editor = section(draft ? 'お知らせを編集' : 'お知らせを公開',parent);
-  editor.id = 'notice-editor';
-  const {node,save} = form(editor,draft ? '変更を公開' : '公開する',async values => {
+  const editor = teacherFold(parent,draft ? 'お知らせを編集' : 'お知らせを作成',Boolean(draft));
+  editor.fold.id = 'notice-editor';
+  const {node,save} = form(editor.body,draft ? '変更を公開' : '公開する',async values => {
     const row = Object.fromEntries(fields.map(key => [key,values[key].trim()]));
     if (!(row.homework || row.kanji || row.question)) alertUser('宿題・漢字小テスト・今日の問題のいずれかを入力してください。');
     row.due = row.homework && row.due ? row.due : null;
@@ -287,8 +301,7 @@ async function drawMembers(roster,members,notices) {
   const homework = notices.filter(row => row.homework);
   const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo'}).format(new Date());
   const linkedCount = members.filter(member => member.student_id).length;
-  const heading = el('div','','roster-heading');
-  heading.append(el('h2','生徒一覧'),el('span',members.length+'人 · 利用中 '+linkedCount+'人','roster-count muted'));
+  const {body} = teacherFold(roster,'生徒一覧 · '+members.length+'人（利用中 '+linkedCount+'人）',true);
   const tools = el('div','','roster-tools');
   const search = input(tools,'生徒を検索','student-search',{type:'search',value:rosterSearch});
   const sortLabel = el('label','並べ替え');
@@ -302,7 +315,7 @@ async function drawMembers(roster,members,notices) {
   sortLabel.append(sort);
   tools.append(sortLabel);
   const list = el('div','','roster-list');
-  roster.append(heading,tools,list);
+  body.append(tools,list);
   const items = members.map(member => {
     const doneIds = new Set(checks.filter(row => row.member_id === member.id && row.done).map(row => row.notice_id));
     const pending = member.student_id ? [] : requests.filter(row => row.member_id === member.id);
@@ -333,19 +346,21 @@ async function drawMembers(roster,members,notices) {
 }
 function memberCard(row,homework,today) {
   const {member,pending,doneIds,goal,done,late} = row;
-  const card = el('article','','member-card');
-  const heading = el('div','','member-heading');
-  const badges = el('div','','member-badges');
+  const card = el('details','','member-card');
+  const summary = el('summary');
+  const heading = el('span','','member-heading');
+  const badges = el('span','','member-badges');
   const state = member.student_id ? '利用中' : pending.length ? '承認待ち' : '未連携';
   badges.append(el('span',state,'badge '+(member.student_id ? 'ok' : pending.length ? 'wait' : '')));
   if (late) badges.append(el('span','期限超過 '+late+'件','badge late'));
-  heading.append(el('h3',member.label),badges);
-  card.append(heading);
+  heading.append(el('span',member.label,'member-name'),badges);
+  summary.append(heading);
+  card.append(summary);
   if (member.student_id) {
-    const stats = el('p','','member-stat');
+    const stats = el('span','','member-stat');
     stats.append(el('strong',homework.length ? '宿題 '+done+' / '+homework.length+' 件完了' : '宿題の登録なし'),
       document.createTextNode(goal ? ' · 目標入力済み' : ' · 目標未入力'));
-    card.append(stats);
+    heading.append(stats);
   }
   const actions = el('div','','member-actions');
   const panel = el('div','','member-panel');
@@ -392,7 +407,15 @@ function memberCard(row,homework,today) {
       },'secondary'));
     }
   });
-  card.append(actions,panel);
+  const content = el('div','','member-content');
+  content.append(actions,panel);
+  card.append(content);
+  card.addEventListener('toggle',() => {
+    if (!card.open) return;
+    for (const sibling of card.parentElement.children) {
+      if (sibling !== card) sibling.open = false;
+    }
+  });
   return card;
 }
 async function studentPage() {
