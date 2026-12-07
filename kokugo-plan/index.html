@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#314a75">
+<title>中3国語｜集団授業のお知らせ</title>
+<style>
+:root{color-scheme:light;--navy:#314a75;--ink:#192a43;--border:#d5dfeb;--paper:#f2f6fa}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+header{background:var(--navy);color:white;padding:28px 20px}header div,main{max-width:680px;margin:auto}
+h1{font-size:clamp(23px,5vw,34px);margin:3px 0 0;line-height:1.3}header p{margin:0;font-size:14px}
+main{padding:18px 14px 42px}section,article{background:white;border:1px solid var(--border);border-radius:16px;padding:18px;margin-bottom:14px}
+h2{margin:0 0 12px;font-size:21px}h3{margin:0 0 4px;font-size:17px}
+label{display:block;font-weight:650;margin-bottom:12px}input,textarea{display:block;width:100%;border:1px solid #8093ad;border-radius:8px;padding:9px;font:inherit;color:inherit;background:white}textarea{min-height:76px;resize:vertical}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.actions{display:flex;gap:8px;flex-wrap:wrap}
+button,a.button{font:inherit;font-weight:650;border:1px solid var(--navy);border-radius:8px;padding:8px 12px;background:var(--navy);color:white;cursor:pointer;text-decoration:none}button.secondary,a.secondary{background:white;color:var(--navy)}button:disabled{opacity:.45;cursor:default}
+small,.hint{color:#465978}small{display:block}.hint{margin-top:0}.item{border-radius:10px;padding:12px;margin-top:10px;background:#edf3ff;border-left:4px solid #496da5}.quiz{background:#fff4e5;border-color:#a35e12}.item p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}.item time{font-weight:700}.notice-date{font-weight:700;color:var(--navy)}article h2{margin:0}.entry-actions{margin-top:12px}#status{margin:8px 0;min-height:1.6em}#share{margin-top:12px}a{color:var(--navy)}.teacher-link{display:inline-block;margin-top:8px}
+@media(max-width:420px){.grid{grid-template-columns:1fr;gap:0}}
+</style>
+<header><div><p id="role">中学3年生 · 集団授業</p><h1>国語の宿題・漢字小テスト</h1></div></header>
+<main>
+<div id="teacher" hidden>
+<section>
+<h2 id="form-title">お知らせを登録</h2>
+<form id="editor">
+<label>授業日 <input name="lesson" type="date" required></label>
+<div class="grid">
+<label>宿題の提出日 <input name="due" type="date"></label>
+<label>漢字小テストの実施日 <input name="test" type="date"></label>
+</div>
+<label>宿題の内容 <textarea name="homework" maxlength="240" placeholder="教材名、ページ、取り組む問題など"></textarea></label>
+<label>漢字小テストの範囲 <textarea name="kanji" maxlength="240" placeholder="教材名、ページ、番号など"></textarea></label>
+<div class="actions"><button>保存する</button><button type="button" id="cancel" class="secondary" hidden>編集をやめる</button></div>
+</form>
+</section>
+<section>
+<h2>生徒に配る</h2>
+<p class="hint">登録したお知らせはこのブラウザに保存されます。追加や修正をしたら、新しい生徒用リンクを配ってください。</p>
+<div class="actions"><button id="copy" type="button">生徒用リンクをコピー</button><a id="preview" class="button secondary" target="_blank" rel="noopener">生徒画面を確認</a></div>
+<p id="status" role="status"></p>
+<input id="share" aria-label="生徒用リンク" readonly hidden>
+</section>
+<h2>登録済みのお知らせ</h2>
+</div>
+<div id="notices"></div>
+</main>
+<script>
+const params = new URLSearchParams(location.search);
+const teacher = params.get('mode') === 'teacher';
+const storageKey = 'kokugo-plan-notices-v1';
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const fields = ['lesson', 'due', 'test', 'homework', 'kanji'];
+const find = id => document.getElementById(id);
+const editor = find('editor');
+const notices = find('notices');
+const status = find('status');
+let editing = null;
+let entries = [];
+let invalidLink = false;
+function encode(entries) {
+  const bytes = new TextEncoder().encode(JSON.stringify(entries));
+  return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''))
+    .replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+function decode(encoded) {
+  if (encoded.length > 50000) throw new Error('Invalid link');
+  const bytes = Uint8Array.from(atob(encoded.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0));
+  return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
+}
+function valid(list) {
+  return Array.isArray(list) && list.every(entry => entry && typeof entry.id === 'string' &&
+    datePattern.test(entry.lesson) && ['due','test'].every(field => entry[field] === '' || datePattern.test(entry[field])) &&
+    ['homework','kanji'].every(field => typeof entry[field] === 'string' && entry[field].length <= 240) &&
+    (entry.homework || entry.kanji));
+}
+const payload = new URLSearchParams(location.hash.slice(1)).get('n');
+try {
+  const saved = teacher ? JSON.parse(localStorage.getItem(storageKey) || '[]') : payload ? decode(payload) : [];
+  if (!valid(saved)) throw new Error('Invalid notices');
+  entries = saved;
+} catch {
+  invalidLink = !teacher;
+  if (teacher) status.textContent = '保存済みのお知らせを読み込めませんでした。';
+}
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function dateText(date) {
+  return new Intl.DateTimeFormat('ja-JP', {year:'numeric', month:'long', day:'numeric', weekday:'short', timeZone:'UTC'})
+    .format(new Date(date + 'T00:00:00Z'));
+}
+function item(title, content, date, dateLabel, className) {
+  const section = element('div', '', 'item ' + className);
+  section.append(element('h3', title));
+  if (date) {
+    const time = element('time', dateLabel + ' ' + dateText(date));
+    time.dateTime = date;
+    section.append(time);
+  }
+  section.append(element('p', content));
+  return section;
+}
+function shareUrl(list) {
+  const url = new URL(location.pathname, location.href);
+  url.hash = 'n=' + encode(list);
+  return url.href;
+}
+function resetEditor() {
+  editing = null;
+  editor.reset();
+  find('cancel').hidden = true;
+  find('form-title').textContent = 'お知らせを登録';
+}
+function save(next) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    entries = next;
+    render();
+    return true;
+  } catch {
+    status.textContent = 'このブラウザに保存できませんでした。';
+    return false;
+  }
+}
+function render() {
+  notices.replaceChildren();
+  const sorted = [...entries].sort((a,b) => b.lesson.localeCompare(a.lesson));
+  if (teacher) {
+    find('copy').disabled = !sorted.length;
+    find('preview').hidden = !sorted.length;
+    find('share').hidden = true;
+    if (sorted.length) find('preview').href = shareUrl(sorted);
+  }
+  if (!sorted.length) {
+    const empty = element('section', invalidLink ? 'お知らせを表示できません。先生から配られたリンクを開き直してください。' : '表示するお知らせはありません。');
+    if (!teacher && !payload) {
+      const link = element('a', '先生用の入力画面を開く', 'teacher-link');
+      link.href = '?mode=teacher';
+      empty.append(document.createElement('br'), link);
+    }
+    notices.append(empty);
+  }
+  for (const entry of sorted) {
+    const card = element('article');
+    card.append(element('h2', dateText(entry.lesson) + 'の授業', 'notice-date'));
+    if (entry.homework) card.append(item('宿題', entry.homework, entry.due, '提出日', ''));
+    if (entry.kanji) card.append(item('漢字小テスト', entry.kanji, entry.test, '実施日', 'quiz'));
+    if (teacher) {
+      const actions = element('div', '', 'actions entry-actions');
+      const edit = element('button', '編集', 'secondary');
+      const remove = element('button', '削除', 'secondary');
+      edit.onclick = () => {
+        editing = entry.id;
+        for (const field of fields) editor.elements[field].value = entry[field];
+        find('cancel').hidden = false;
+        find('form-title').textContent = 'お知らせを編集';
+        editor.elements.lesson.focus();
+      };
+      remove.onclick = () => {
+        if (confirm(dateText(entry.lesson) + 'のお知らせを削除しますか？') &&
+            save(entries.filter(other => other.id !== entry.id))) {
+          if (editing === entry.id) resetEditor();
+          status.textContent = '削除しました。';
+        }
+      };
+      actions.append(edit, remove);
+      card.append(actions);
+    }
+    notices.append(card);
+  }
+}
+if (teacher) {
+  find('teacher').hidden = false;
+  find('role').textContent = '中学3年生 · 集団授業 · 先生用';
+  find('cancel').onclick = resetEditor;
+  editor.onsubmit = event => {
+    event.preventDefault();
+    const form = new FormData(editor);
+    const entry = Object.fromEntries(fields.map(field => [field, String(form.get(field)).trim()]));
+    if (!entry.homework && !entry.kanji) {
+      editor.elements.homework.setCustomValidity('宿題か漢字小テストの範囲を入力してください。');
+      editor.reportValidity();
+      return;
+    }
+    if (!entry.homework) entry.due = '';
+    if (!entry.kanji) entry.test = '';
+    entry.id = editing || (crypto.randomUUID?.() ?? String(Date.now()));
+    const next = [entry, ...entries.filter(other => other.id !== entry.id)];
+    if (shareUrl(next).length > 12000) {
+      alert('共有リンクに収まる件数を超えました。古いお知らせを削除してから保存してください。');
+      return;
+    }
+    if (save(next)) {
+      resetEditor();
+      status.textContent = '保存しました。生徒用リンクを発行できます。';
+    }
+  };
+  editor.oninput = () => editor.elements.homework.setCustomValidity('');
+  find('copy').onclick = async () => {
+    const input = find('share');
+    const url = find('preview').href;
+    try {
+      await navigator.clipboard.writeText(url);
+      status.textContent = '生徒用リンクをコピーしました。';
+    } catch {
+      input.value = url;
+      input.hidden = false;
+      input.focus();
+      input.select();
+      status.textContent = '選択したリンクをコピーしてください。';
+    }
+  };
+}
+render();
+</script>
+</html>
