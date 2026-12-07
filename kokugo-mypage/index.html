@@ -50,11 +50,14 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 @media(max-width:540px){.student-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .score-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .score-entry h3{margin-bottom:4px}
-.notice-date-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px}
-.notice-date-grid label,.notice-editor-form label{min-width:0}
-.teacher-page :is(input[type=date],input[type=time],input[type=file]){width:100%;min-width:0;max-width:100%;font-size:16px}
+.notice-schedule-fields{max-width:32rem}
+.notice-schedule-fields label,.notice-editor-form label{min-width:0;margin-bottom:8px}
+.teacher-page input[type=date],.teacher-page input[type=time],.teacher-page input[type=file]{
+  display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;font-size:16px
+}
+.notice-schedule-fields input{margin-top:3px;min-height:42px}
 .teacher-page input::-webkit-date-and-time-value{text-align:left;min-height:1.3em}
-.notice-editor-form input[type=date]{max-width:245px}
+.notice-editor-form input[type=date]{max-width:32rem;min-height:42px;margin-top:3px}
 .notice-editor-form textarea{min-height:64px}
 .notice-editor-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .notice-editor-actions button{margin:0}
@@ -62,7 +65,11 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .notice-form-area>summary{padding:9px 11px;font-weight:700;color:#64303b}
 .notice-form-area[open]>summary{border-bottom:1px solid #e9dce0}
 .notice-form-content{padding:10px 11px 0}
-@media(max-width:365px){.notice-date-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){
+  .teacher-page .teacher-tabs button{flex:1;padding-inline:8px}
+  .notice-editor-actions button{min-height:44px}
+  .notice-editor-actions button:first-child{flex:1 1 12rem}
+}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -442,7 +449,7 @@ function drawNextLessonEditor(current,parent) {
     if (!saved) alertUser('日時を保存できませんでした。担当クラスを確認してください。');
     await render();
   }
-  const dates = el('div','','notice-date-grid');
+  const dates = el('div','','notice-schedule-fields');
   node.append(dates);
   input(dates,'授業日','nextDate',{type:'date',value:previous ? previous.year+'-'+previous.month+'-'+previous.day : ''});
   input(dates,'開始時刻','nextTime',{type:'time',value:previous ? previous.hour+':'+previous.minute : ''});
