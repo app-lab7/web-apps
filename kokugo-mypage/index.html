@@ -26,6 +26,7 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .member-progress{display:flex;flex-wrap:wrap;gap:4px 6px;margin:5px 0 0}
 .member-progress .badge{font-size:.78rem;padding:2px 7px;background:#edf1f7;color:#304361}
 .member-progress .badge.ok{background:#e2f3e9;color:#20553b}
+.next-lesson{padding:12px 15px;background:#e9f0fc;border-color:#cedbf0;color:#233e70;font-weight:750}
 </style>
 <header><div><p>中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -231,7 +232,7 @@ async function render() {
   await teacherPage();
 }
 async function teacherPage() {
-  const classes = await checked(db.from('kokugo_classes').select('id,title').order('title'));
+  const classes = await checked(db.from('kokugo_classes').select('id,title,next_lesson_at').order('title'));
   const setup = teacherFold(app,classes.length ? 'クラス設定' : 'クラスを作成',!classes.length);
   const {node,save} = form(setup.body,'クラスを作成',async values => {
     const name = values.title.trim();
@@ -303,6 +304,7 @@ async function teacherPage() {
   }
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
+  drawNextLessonEditor(current,noticesView);
   drawNoticeEditor(current,noticesView);
   const published = notices.filter(hasNoticeContent);
   const history = teacherFold(noticesView,'公開中のお知らせ · '+published.length+'件',!draft).body;
@@ -318,6 +320,53 @@ async function teacherPage() {
     saved.body.append(card);
   }
   if (!published.length) history.append(el('p','公開中のお知らせはありません。','muted'));
+}
+function lessonParts(value) {
+  const date = new Date(value);
+  const format = new Intl.DateTimeFormat('en-GB',{
+    timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+  });
+  return Object.fromEntries(format.formatToParts(date).map(part => [part.type,part.value]));
+}
+function drawNextLessonEditor(current,parent) {
+  const previous = current.next_lesson_at ? lessonParts(current.next_lesson_at) : null;
+  const editor = teacherFold(parent,'次回授業の日時',!previous).body;
+  const {node,save} = form(editor,'日時を保存',async values => {
+    if (!values.nextDate || !values.nextTime) alertUser('次回授業の日付と開始時刻を入力してください。');
+    const start = new Date(values.nextDate+'T'+values.nextTime+':00+09:00');
+    if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
+      alertUser('これからの授業日時を入力してください。');
+    }
+    await saveNextLesson(start.toISOString());
+    return '次回授業の日時を公開しました。';
+  });
+  async function saveNextLesson(value) {
+    const saved = await checked(db.rpc('kokugo_set_next_lesson',{p_class:current.id,p_start:value}));
+    if (!saved) alertUser('日時を保存できませんでした。担当クラスを確認してください。');
+    await render();
+  }
+  const dates = el('div','','grid');
+  node.append(dates);
+  input(dates,'授業日','nextDate',{type:'date',value:previous ? previous.year+'-'+previous.month+'-'+previous.day : ''});
+  input(dates,'開始時刻','nextTime',{type:'time',value:previous ? previous.hour+':'+previous.minute : ''});
+  node.append(save);
+  if (previous) node.append(button('日時の表示を取り下げる',async () => {
+    await saveNextLesson(null);
+    return '次回授業の日時を取り下げました。';
+  },'secondary'));
+}
+function nextLessonBanner(start) {
+  const banner = el('section','','next-lesson');
+  if (!start || Date.parse(start) <= Date.now()) {
+    banner.textContent = '次回授業の日時は、決まり次第お知らせします。';
+    return banner;
+  }
+  const {month,day,hour,minute} = lessonParts(start);
+  const date = el('time',Number(month)+'月'+Number(day)+'日 '+Number(hour)+'時'+(Number(minute) ? Number(minute)+'分' : ''));
+  date.dateTime = start;
+  banner.append(document.createTextNode('次回授業は '),date,document.createTextNode(' から'));
+  return banner;
 }
 const maxPdfBytes = 5 * 1024 * 1024;
 async function encodePdf(pdf) {
@@ -1034,7 +1083,7 @@ async function studentPage() {
   input(node,'自分の目標','goal',{max:1000,multiline:true,value:readDevice('goal')});
   node.append(save);
   const homework = page.notices.filter(hasHomework);
-  notices.append(el('h2','お知らせ'));
+  notices.append(el('h2','お知らせ'),nextLessonBanner(page.next_lesson_at));
   if (!homework.length) section('公開中の宿題はありません',notices);
   for (const notice of homework) {
     const card = noticeCard(notice,'homework');
@@ -1083,7 +1132,7 @@ if (!teacher) {
 if (!db) status.textContent = 'ページを読み込めませんでした。再読み込みしてください。';
 else if (!teacher) run(render);
 else {
-  setInterval(() => refreshRosterProgress?.(),5000);
+  setInterval(() => refreshRosterProgress?.(),30000);
   document.addEventListener('visibilitychange',() => {if (!document.hidden) refreshRosterProgress?.();});
   const loginForm = get('auth');
   loginForm.onsubmit = event => {
