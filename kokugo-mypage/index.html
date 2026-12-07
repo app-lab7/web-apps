@@ -30,11 +30,12 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 <p>初めて使うときは、メールアドレスとパスワードを入力してアカウントを作成します。</p>
 <form id="auth">
 <label>メールアドレス<input name="email" type="email" autocomplete="email" required></label>
-<label>パスワード<input name="password" type="password" autocomplete="current-password" minlength="8" required></label>
+<label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
 <button>ログイン</button><button type="button" id="signup" class="secondary">アカウント作成</button>
 </form>
 </section>
 <div id="account" hidden><button class="secondary" id="reload">最新の情報を表示</button><button class="secondary" id="logout">ログアウト</button></div>
+<section id="daily-exam" hidden></section>
 <div id="app"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
@@ -122,7 +123,9 @@ async function run(action) {
     const message = await action();
     status.textContent = message || '';
   } catch (error) {
-    if (error.message === 'Invalid login credentials') status.textContent = 'メールアドレスまたはパスワードを確認してください。';
+    if (error.code === 'email_not_confirmed') status.textContent = '確認メールのリンクを開いてからログインしてください。';
+    else if (error.code === 'email_address_not_authorized' || /email address.*not authorized/i.test(error.message || '')) status.textContent = 'このアドレスには確認メールを送れませんでした。先生にお知らせください。';
+    else if (error.code === 'invalid_credentials' || error.message === 'Invalid login credentials') status.textContent = 'メールアドレスまたはパスワードを確認してください。';
     else if (error.code === '23505') status.textContent = 'すでに登録されています。';
     else if (error.code === '23503') status.textContent = '招待リンクを確認してください。';
     else if (error.code === 'over_email_send_rate_limit') status.textContent = 'メール送信の間隔を空けて、もう一度お試しください。';
@@ -614,9 +617,36 @@ function refreshDaily(force = false) {
   displayedDay = today;
   updateExamCountdown(today);
   const daily = get('daily-exam');
-  if (daily) drawDailyQuestions(daily,today);
+  if (daily && !teacher) {
+    daily.hidden = false;
+    drawDailyQuestions(daily,today);
+  }
 }
 
+async function showInviteHelp() {
+  const member = await checked(db.from('kokugo_members').select('id,label,class_id').eq('id',invite).maybeSingle());
+  if (member) {
+    const ownerClass = await checked(db.from('kokugo_classes').select('id').eq('id',member.class_id).eq('owner_id',user.id).maybeSingle());
+    if (ownerClass) {
+      const preview = section(member.label+' のマイページ');
+      preview.append(el('p','先生用プレビュー。生徒が見るお知らせを確認できます。','muted'));
+      const back = el('a','先生画面へ戻る','button secondary');
+      back.href = '?mode=teacher';
+      preview.append(back);
+      const notices = await checked(db.from('kokugo_notices').select('*').eq('class_id',member.class_id).order('lesson',{ascending:false}));
+      if (!notices.length) preview.append(el('p','公開中のお知らせはありません。','muted'));
+      for (const notice of notices) preview.append(noticeCard(notice));
+      return;
+    }
+  }
+  const help = section('生徒本人のアカウントでログインしてください');
+  help.append(el('p','このQRに登録されたアカウントで開いてください。別のアカウントでログインしている場合は、ログアウトしてから入り直せます。'));
+  help.append(button('ログアウトして入り直す',async () => {
+    await checked(db.auth.signOut());
+    user = null;
+    await render();
+  },'secondary'));
+}
 async function studentPage() {
   let query = db.from('kokugo_members').select('id,label,class_id').eq('student_id',user.id);
   if (invite) {
@@ -624,11 +654,11 @@ async function studentPage() {
       return empty('招待リンクを確認してください。');
     }
     const linked = await checked(db.rpc('kokugo_claim_member',{p_member:invite}));
-    if (!linked) return empty('このアカウントでは開けません。生徒本人のアカウントと、先生から配られたQRを確認してください。');
+    if (!linked) return showInviteHelp();
     query = query.eq('id',invite);
   }
   const members = await checked(query);
-  if (!members.length) return empty('先生から配られたマイページのQRを開いてください。');
+  if (!members.length) return empty('宿題と目標を見るには、先生から配られた自分専用のQRを開いてください。');
   if (!invite && members.length > 1) {
     const picker = section('マイページを選ぶ');
     for (const member of members) {
@@ -644,10 +674,6 @@ async function studentPage() {
     checked(db.from('kokugo_goals').select('goal').eq('member_id',member.id)),
     checked(db.from('kokugo_checks').select('notice_id,done').eq('member_id',member.id))
   ]);
-  const daily = el('section');
-  daily.id = 'daily-exam';
-  app.append(daily);
-  drawDailyQuestions(daily,japanDate.format(new Date()));
   const goalSection = section(member.label+' の目標');
   const {node,save} = form(goalSection,'目標を保存',async values => {
     await checked(db.from('kokugo_goals').upsert({member_id:member.id,goal:values.goal.trim()}));
@@ -699,6 +725,11 @@ else {
   };
   get('signup').onclick = () => {
     if (!loginForm.reportValidity()) return;
+    if (loginForm.elements.password.value.length < 8) {
+      status.textContent = '新しいパスワードは8文字以上で入力してください。';
+      loginForm.elements.password.focus();
+      return;
+    }
     run(async () => {
       const redirect = new URL(location.href);
       redirect.hash = '';
