@@ -27,6 +27,9 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .member-progress .badge{font-size:.78rem;padding:2px 7px;background:#edf1f7;color:#304361}
 .member-progress .badge.ok{background:#e2f3e9;color:#20553b}
 .next-lesson{padding:12px 15px;background:#e9f0fc;border-color:#cedbf0;color:#233e70;font-weight:750}
+.practice-date{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:end;margin-bottom:12px}
+.practice-date label,.practice-date button{margin:0}
+@media(max-width:440px){.practice-date{grid-template-columns:1fr 1fr}.practice-date label{grid-column:1/-1}}
 </style>
 <header><div><p>中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -933,8 +936,9 @@ function updateExamCountdown(today) {
   banner.append(grid);
 }
 
+const practiceStart = '2026-12-07';
 function dailySet(today) {
-  const day = dayIndex(today) - dayIndex('2026-12-07');
+  const day = dayIndex(today) - dayIndex(practiceStart);
   const pick = (items,index) => items[((index % items.length)+items.length)%items.length];
   return [
     {title:'漢字の書き取り',instruction:'カタカナを漢字に直しなさい。',entry:pick(dailyWriting,day)},
@@ -948,7 +952,7 @@ function dailyAnswerKey(day,index) {
   return (index < 2 ? 'kanji-answer:' : 'answer:')+day+':'+index;
 }
 async function shareDailyCompletion(day) {
-  if (!studentPageReady || syncedPracticeDay === day) return;
+  if (!studentPageReady || syncedPracticeDay === day || day !== japanDate.format(new Date())) return;
   if (!dailySet(day).every((_,index) => readDevice(dailyAnswerKey(day,index)))) return;
   try {
     const shared = await checked(db.rpc('kokugo_complete_daily_practice',{p_member:studentPageKey,p_day:day}));
@@ -1016,18 +1020,53 @@ function drawDailyQuestions(container,today) {
 }
 
 let displayedDay;
+let selectedPracticeDay;
 let studentPageReady = false;
 let syncedPracticeDay;
 function refreshDaily(force = false) {
   const today = japanDate.format(new Date());
   if (!force && today === displayedDay) return;
+  if (!selectedPracticeDay || selectedPracticeDay === displayedDay) selectedPracticeDay = today;
   displayedDay = today;
   updateExamCountdown(today);
   const daily = get('daily-exam');
   if (daily && !teacher) {
     daily.hidden = false;
-    drawDailyQuestions(daily,today);
+    drawPracticeArchive(daily,today);
   }
+}
+function drawPracticeArchive(container,today) {
+  container.replaceChildren();
+  if (today < practiceStart) {
+    container.append(el('p','毎日の問題は12月7日から公開します。'));
+    return;
+  }
+  const controls = el('div','','practice-date');
+  const picker = input(controls,'問題の日付','practiceDate',{type:'date',value:selectedPracticeDay});
+  picker.min = practiceStart;
+  picker.max = today;
+  const prev = el('button','前の日','secondary');
+  const reset = el('button','今日','secondary');
+  prev.type = reset.type = 'button';
+  controls.append(prev,reset);
+  const questions = el('div');
+  container.append(controls,questions);
+
+  function show(day) {
+    if (!day || day < practiceStart || day > today) return;
+    selectedPracticeDay = day;
+    picker.value = day;
+    prev.disabled = day === practiceStart;
+    reset.disabled = day === today;
+    drawDailyQuestions(questions,day);
+  }
+  picker.onchange = () => {
+    if (!picker.value || !picker.validity.valid) picker.value = selectedPracticeDay;
+    else show(picker.value);
+  };
+  prev.onclick = () => show(new Date((dayIndex(selectedPracticeDay)-1)*86400000).toISOString().slice(0,10));
+  reset.onclick = () => show(today);
+  show(selectedPracticeDay);
 }
 
 const studentPageKey = invite && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(invite)
