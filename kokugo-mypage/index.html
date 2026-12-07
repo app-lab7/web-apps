@@ -50,6 +50,19 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 @media(max-width:540px){.student-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .score-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .score-entry h3{margin-bottom:4px}
+.notice-date-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px}
+.notice-date-grid label,.notice-editor-form label{min-width:0}
+.teacher-page :is(input[type=date],input[type=time],input[type=file]){width:100%;min-width:0;max-width:100%;font-size:16px}
+.teacher-page input::-webkit-date-and-time-value{text-align:left;min-height:1.3em}
+.notice-editor-form input[type=date]{max-width:245px}
+.notice-editor-form textarea{min-height:64px}
+.notice-editor-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.notice-editor-actions button{margin:0}
+.notice-form-area{margin:8px 0;border:1px solid #dfd2d6;border-radius:10px;background:#fff}
+.notice-form-area>summary{padding:9px 11px;font-weight:700;color:#64303b}
+.notice-form-area[open]>summary{border-bottom:1px solid #e9dce0}
+.notice-form-content{padding:10px 11px 0}
+@media(max-width:365px){.notice-date-grid{grid-template-columns:minmax(0,1fr)}}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -412,7 +425,9 @@ function lessonParts(value) {
 }
 function drawNextLessonEditor(current,parent) {
   const previous = current.next_lesson_at ? lessonParts(current.next_lesson_at) : null;
-  const editor = teacherFold(parent,'次回授業の日時',!previous).body;
+  const planned = previous && Date.parse(current.next_lesson_at) > Date.now();
+  const label = planned ? '次回授業　'+Number(previous.month)+'月'+Number(previous.day)+'日 '+previous.hour+':'+previous.minute : '次回授業の日時';
+  const editor = teacherFold(parent,label,!planned).body;
   const {node,save} = form(editor,'日時を保存',async values => {
     if (!values.nextDate || !values.nextTime) alertUser('次回授業の日付と開始時刻を入力してください。');
     const start = new Date(values.nextDate+'T'+values.nextTime+':00+09:00');
@@ -427,15 +442,17 @@ function drawNextLessonEditor(current,parent) {
     if (!saved) alertUser('日時を保存できませんでした。担当クラスを確認してください。');
     await render();
   }
-  const dates = el('div','','grid');
+  const dates = el('div','','notice-date-grid');
   node.append(dates);
   input(dates,'授業日','nextDate',{type:'date',value:previous ? previous.year+'-'+previous.month+'-'+previous.day : ''});
   input(dates,'開始時刻','nextTime',{type:'time',value:previous ? previous.hour+':'+previous.minute : ''});
-  node.append(save);
-  if (previous) node.append(button('日時の表示を取り下げる',async () => {
+  const actions = el('div','','notice-editor-actions');
+  actions.append(save);
+  if (previous) actions.append(button('表示を取り下げる',async () => {
     await saveNextLesson(null);
     return '次回授業の日時を取り下げました。';
   },'secondary'));
+  node.append(actions);
 }
 function nextLessonBanner(start) {
   const banner = el('section','','next-lesson');
@@ -620,25 +637,35 @@ function drawNoticeEditor(current,parent) {
     await render();
     return '生徒マイページに公開しました。';
   });
-  const dates = el('div','','grid');
-  node.append(dates);
-  for (const [label,key] of [['授業日','lesson'],['宿題の提出日','due'],['漢字小テストの実施日','test']]) {
-    input(dates,label,key,{type:'date',required:key==='lesson',value:draft?.[key]});
+  node.classList.add('notice-editor-form');
+  input(node,'授業日','lesson',{type:'date',required:true,value:draft?.lesson});
+  function group(label,open) {
+    const fold = el('details','','notice-form-area');
+    fold.open = open;
+    const body = el('div','','notice-form-content');
+    fold.append(el('summary',label),body);
+    node.append(fold);
+    return body;
   }
-  for (const [label,key,max] of [['宿題の内容','homework',2000],['漢字小テストの範囲','kanji',2000]]) {
-    input(node,label,key,{multiline:true,max,value:draft?.[key]});
-  }
-  const homeworkPdfs = drawPdfEditor(node,draft,{
+  const homework = group('宿題',Boolean(draft && hasHomework(draft)));
+  input(homework,'提出日','due',{type:'date',value:draft?.due});
+  input(homework,'宿題の内容','homework',{multiline:true,max:2000,value:draft?.homework});
+  const homeworkPdfs = drawPdfEditor(homework,draft,{
     label:'宿題PDF',column:'homework_pdfs',index:'homework_pdf_index'
   });
+  const kanji = group('漢字小テスト',Boolean(draft && hasKanjiTest(draft)));
+  input(kanji,'実施日','test',{type:'date',value:draft?.test});
+  input(kanji,'出題範囲','kanji',{multiline:true,max:2000,value:draft?.kanji});
   const catalog = el('div');
-  node.append(catalog);
-  const kanjiPdfs = drawPdfEditor(node,draft,{
-    label:'授業前の漢字テストPDF',column:'kanji_pdfs',index:'kanji_pdf_index',legacy:true
+  kanji.append(catalog);
+  const kanjiPdfs = drawPdfEditor(kanji,draft,{
+    label:'漢字テストPDF',column:'kanji_pdfs',index:'kanji_pdf_index',legacy:true
   });
   drawKanjiCatalog(catalog,current.title,kanjiPdfs.enqueue);
-  node.append(save);
-  if (draft) node.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
+  const actions = el('div','','notice-editor-actions');
+  actions.append(save);
+  if (draft) actions.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
+  node.append(actions);
 }
 function drawMembers(roster,members,classId,latestHomework) {
   const {body} = teacherFold(roster,'生徒一覧 · '+members.length+'人',true);
