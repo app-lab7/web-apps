@@ -874,8 +874,8 @@ async function studentPage() {
   app.append(navigation,...rooms.map(([,room]) => room));
   showRoom(0);
 
-  const goalSection = section(page.label+' の目標',goals);
-  goalSection.append(el('p','目標・宿題の進捗・解答は、このブラウザに保存されます。','muted'));
+  const goalSection = el('section');
+  goals.append(goalSection);
   const {node,save} = form(goalSection,'目標を保存',async values => {
     saveDevice('goal',values.goal.trim());
     return 'この端末に目標を保存しました。';
