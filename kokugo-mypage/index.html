@@ -50,14 +50,19 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 @media(max-width:540px){.student-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .score-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .score-entry h3{margin-bottom:4px}
-.notice-schedule-fields{max-width:32rem}
+.notice-schedule-fields{max-width:100%}
 .notice-schedule-fields label,.notice-editor-form label{min-width:0;margin-bottom:8px}
-.teacher-page input[type=date],.teacher-page input[type=time],.teacher-page input[type=file]{
+.teacher-page input[type=date],.teacher-page input[type=time],.teacher-page input[type=datetime-local],.teacher-page input[type=file]{
   display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;font-size:16px
 }
-.notice-schedule-fields input{margin-top:3px;min-height:42px}
+
 .teacher-page input::-webkit-date-and-time-value{text-align:left;min-height:1.3em}
-.notice-editor-form input[type=date]{max-width:32rem;min-height:42px;margin-top:3px}
+.notice-schedule-fields input[type=datetime-local],.notice-editor-form input[type=date]{
+  -webkit-appearance:none;appearance:none;
+  min-height:38px;margin-top:3px;padding:5px 8px;
+  width:12rem;max-width:100%
+}
+.notice-schedule-fields input[type=datetime-local]{width:15rem}
 .notice-editor-form textarea{min-height:64px}
 .notice-editor-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .notice-editor-actions button{margin:0}
@@ -436,8 +441,8 @@ function drawNextLessonEditor(current,parent) {
   const label = planned ? '次回授業　'+Number(previous.month)+'月'+Number(previous.day)+'日 '+previous.hour+':'+previous.minute : '次回授業の日時';
   const editor = teacherFold(parent,label,!planned).body;
   const {node,save} = form(editor,'日時を保存',async values => {
-    if (!values.nextDate || !values.nextTime) alertUser('次回授業の日付と開始時刻を入力してください。');
-    const start = new Date(values.nextDate+'T'+values.nextTime+':00+09:00');
+    if (!values.nextStart) alertUser('次回授業の日時を入力してください。');
+    const start = new Date(values.nextStart+'+09:00');
     if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
       alertUser('これからの授業日時を入力してください。');
     }
@@ -451,8 +456,9 @@ function drawNextLessonEditor(current,parent) {
   }
   const dates = el('div','','notice-schedule-fields');
   node.append(dates);
-  input(dates,'授業日','nextDate',{type:'date',value:previous ? previous.year+'-'+previous.month+'-'+previous.day : ''});
-  input(dates,'開始時刻','nextTime',{type:'time',value:previous ? previous.hour+':'+previous.minute : ''});
+  input(dates,'授業日時','nextStart',{type:'datetime-local',required:true,
+    value:previous ? previous.year+'-'+previous.month+'-'+previous.day+'T'+previous.hour+':'+previous.minute : ''
+  });
   const actions = el('div','','notice-editor-actions');
   actions.append(save);
   if (previous) actions.append(button('表示を取り下げる',async () => {
