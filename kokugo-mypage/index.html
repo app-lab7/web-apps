@@ -576,7 +576,10 @@ function drawMembers(roster,members,classId,latestHomework) {
   const search = input(body,'生徒を検索','student-search',{type:'search',value:rosterSearch});
   const list = el('div','','roster-list');
   body.append(list);
-  const sorted = [...members].sort((a,b) => a.label.localeCompare(b.label,'ja',{numeric:true}));
+  const sorted = [...members].sort((a,b) => {
+    const testLast = Number(a.label.trim() === 'テスト') - Number(b.label.trim() === 'テスト');
+    return testLast || a.label.localeCompare(b.label,'ja',{numeric:true});
+  });
   function drawList() {
     list.replaceChildren();
     visibleCards.clear();
