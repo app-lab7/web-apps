@@ -20,7 +20,7 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 
 #exam-countdown{padding:12px 15px;background:#e9f0fc;border-color:#cedbf0}#exam-countdown h2,.daily-heading h2{font-size:1.12rem;margin:0}.countdown-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}.countdown-item{background:#fff;border:1px solid #d6deed;border-radius:9px;padding:7px 10px}.countdown-label{font-weight:650;font-size:.87rem}.countdown-number{font-size:clamp(1.3rem,4vw,2rem);font-weight:800;line-height:1.2;margin:1px 0;color:#2c436d}.countdown-item a{font-size:.79rem;color:#435575}
 .daily-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.daily-heading time{font-size:.85rem;color:#435575}.daily-list{margin:8px 0 0;padding-left:25px}.daily-list li{padding:5px 0 8px;border-bottom:1px solid #e3eaf4}.daily-list li:last-child{border-bottom:0;padding-bottom:0}.daily-list h3{font-size:.9rem;color:#2c436d;margin:0}.daily-list p{margin:2px 0}.daily-list .muted{font-size:.85rem}.daily-prompt{font-weight:600}.daily-answer{margin-top:3px}.daily-answer summary{font-size:.86rem;color:#2c436d}.daily-answer-text{color:#244f3b;font-weight:700}.daily-list button[aria-pressed=true]{background:#2c436d;color:#fff}
-.student-rooms{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 14px}
+.student-rooms{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0 0 14px}
 .student-rooms button{width:100%;margin:0;padding:8px 2px;font-size:clamp(.84rem,3.6vw,1rem);white-space:nowrap}
 .student-rooms button[aria-pressed="true"]{background:#2c436d;color:#fff;font-weight:700}
 .member-progress{display:flex;flex-wrap:wrap;gap:4px 6px;margin:5px 0 0}
@@ -44,6 +44,9 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .goal-list .goal{white-space:pre-wrap;overflow-wrap:anywhere}
 .goal-done{color:#246144}
 .goal-teacher{margin-bottom:12px}
+@media(max-width:540px){.student-rooms{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.score-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.score-entry h3{margin-bottom:4px}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -176,7 +179,7 @@ function showQR(parent,member,goalSecret) {
   link.rel = 'noopener';
   const qr = el('div','','qr');
   if (window.QRCode) new QRCode(qr,{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});
-  parent.append(el('p','宿題・問題・目標共有が使える専用QRです。生徒本人に渡してください。','muted'),qr,el('br'),link,el('br'),button('リンクをコピー',async () => {
+  parent.append(el('p','目標と小テスト記録を共有できる専用QRです。生徒本人に渡してください。','muted'),qr,el('br'),link,el('br'),button('リンクをコピー',async () => {
     try { await navigator.clipboard.writeText(url); return 'リンクをコピーしました。'; }
     catch {
       const field = el('input');
@@ -708,8 +711,35 @@ function memberCard(member,latestHomework) {
   const goalList = el('ul','','goal-list');
   const update = button('目標の表示を更新',() => loadGoals(),'secondary');
   goalsPanel.append(el('h3','生徒の目標'),goalList,update);
+  const scoresPanel = el('div','','goal-teacher');
+  const scoresList = el('ul','','goal-list');
+  scoresPanel.append(el('h3','小テスト記録'),scoresList,button('小テスト記録を更新',loadScores,'secondary'));
   const qrPanel = el('div');
-  content.append(goalsPanel,qrPanel);
+  content.append(goalsPanel,scoresPanel,qrPanel);
+  let loadingScores = false;
+  async function loadScores() {
+    if (loadingScores) return;
+    loadingScores = true;
+    try {
+      const rows = await checked(db.from('kokugo_test_results')
+        .select('score,max_score,kokugo_notices(lesson,test,kanji,kanji_pdf_name,kanji_pdf_index)')
+        .eq('member_id',member.id));
+      const latestFirst = rows.filter(row => row.kokugo_notices).sort((a,b) =>
+        testResultDate(b.kokugo_notices).localeCompare(testResultDate(a.kokugo_notices)));
+      scoresList.replaceChildren();
+      if (!latestFirst.length) scoresList.append(el('li','小テストの点数はまだ登録されていません。','muted'));
+      for (const row of latestFirst) {
+        const notice = row.kokugo_notices;
+        const item = el('li');
+        item.append(el('strong',dateText(testResultDate(notice))+'　'+row.score+'点 / '+row.max_score+'点'));
+        const title = testResultLabel(notice);
+        if (title) item.append(el('div',title,'goal'));
+        scoresList.append(item);
+      }
+    } catch {
+      scoresList.replaceChildren(el('li','小テスト記録を取得できませんでした。更新ボタンで再試行できます。','muted'));
+    } finally { loadingScores = false; }
+  }
   let loadingGoals = false;
   async function loadGoals() {
     if (loadingGoals) return;
@@ -727,7 +757,7 @@ function memberCard(member,latestHomework) {
       goalList.replaceChildren(el('li','目標を取得できませんでした。「目標の表示を更新」で再試行できます。','muted'));
     } finally { loadingGoals = false; }
   }
-  const issue = button('目標共有付きの生徒用QRを表示',async () => {
+  const issue = button('共有機能付きの生徒用QRを表示',async () => {
     const secret = await checked(db.rpc('kokugo_issue_goal_link',{p_member:member.id}));
     if (!secret) alertUser('専用QRを取得できませんでした。');
     qrPanel.replaceChildren();
@@ -744,6 +774,7 @@ function memberCard(member,latestHomework) {
   card.addEventListener('toggle',() => {
     if (!card.open || !card.parentElement) return;
     loadGoals();
+    loadScores();
     for (const sibling of card.parentElement.children) {
       if (sibling !== card) sibling.open = false;
     }
@@ -1509,15 +1540,24 @@ async function shareHomework(noticeId,done) {
     return shared;
   } catch { return false; }
 }
+function studentShareIdentity() {
+  const secret = new URLSearchParams(location.hash.slice(1)).get('goal');
+  return secret && /^[0-9a-f]{64}$/.test(secret) ? {p_member:studentPageKey,p_secret:secret} : null;
+}
+function testResultDate(notice) {
+  return notice.test || notice.lesson;
+}
+function testResultLabel(notice) {
+  return notice.kanji || notice.kanji_pdf_index?.[0]?.name || notice.kanji_pdf_name;
+}
 function buildStudentGoals(parent) {
   const panel = el('section');
   parent.append(panel);
-  const secret = new URLSearchParams(location.hash.slice(1)).get('goal');
-  if (!secret || !/^[0-9a-f]{64}$/.test(secret)) {
+  const identity = studentShareIdentity();
+  if (!identity) {
     panel.append(el('p','目標を追加・共有するには、先生から新しい専用QRを受け取ってください。'));
     return async () => {};
   }
-  const identity = {p_member:studentPageKey,p_secret:secret};
   let loaded = false;
   let loading = false;
   return async function load() {
@@ -1592,6 +1632,72 @@ function buildStudentGoals(parent) {
     } finally { loading = false; }
   };
 }
+function buildTestRecords(parent,notices) {
+  const panel = el('div');
+  parent.append(el('h2','小テスト記録'),panel);
+  if (!notices.length) {
+    section('記録できる小テストはありません',panel);
+    return async () => {};
+  }
+  const identity = studentShareIdentity();
+  if (!identity) {
+    section('点数を記録するには、先生から共有機能付きの専用QRを受け取ってください。',panel);
+    return async () => {};
+  }
+  let loaded = false;
+  let loading = false;
+  return async function load() {
+    if (loaded || loading) return;
+    loading = true;
+    panel.replaceChildren(el('p','小テスト記録を読み込み中…','muted'));
+    try {
+      const rows = await checked(db.rpc('kokugo_read_shared_test_results',identity));
+      if (!Array.isArray(rows)) {
+        panel.replaceChildren(el('p','共有リンクが無効です。先生に専用QRを確認してください。','muted'));
+        loaded = true;
+        return;
+      }
+      const records = new Map(rows.map(row => [row.notice_id,row]));
+      panel.replaceChildren();
+      panel.append(el('p','保存した点数は先生も確認できます。','muted'));
+      const ordered = [...notices].sort((a,b) => testResultDate(b).localeCompare(testResultDate(a)));
+      for (const notice of ordered) {
+        const record = records.get(notice.id);
+        const card = el('section','','score-entry');
+        const title = testResultLabel(notice);
+        card.append(el('h3',dateText(testResultDate(notice))+' の漢字小テスト'));
+        if (title) card.append(el('p',title,'goal'));
+        const result = el('p',record ? '記録済み　'+record.score+'点 / '+record.max_score+'点' : '点数未入力','muted');
+        card.append(result);
+        const {node,save} = form(card,'点数を保存',async values => {
+          const score = Number(values.score);
+          const max = Number(values.maxScore);
+          if (!values.score || !values.maxScore || !Number.isInteger(score) || !Number.isInteger(max)
+              || max <= 0 || max > 2147483647 || score < 0 || score > max) {
+            alertUser('満点には1以上、得点には0点から満点までの整数を入力してください。');
+          }
+          const saved = await checked(db.rpc('kokugo_save_shared_test_result',{
+            ...identity,p_notice:notice.id,p_score:score,p_max:max
+          }));
+          if (!saved) alertUser('点数を保存できませんでした。専用QRを確認してください。');
+          result.textContent = '記録済み　'+score+'点 / '+max+'点';
+          return '小テストの点数を保存しました。';
+        });
+        const fields = el('div','','score-fields');
+        node.append(fields);
+        const scoreField = input(fields,'得点','score',{type:'number',value:record?.score,required:true});
+        const maxField = input(fields,'満点','maxScore',{type:'number',value:record?.max_score,required:true});
+        scoreField.min = '0';
+        maxField.min = '1';
+        node.append(save);
+        panel.append(card);
+      }
+      loaded = true;
+    } catch {
+      panel.replaceChildren(el('p','小テスト記録を取得できませんでした。','muted'),button('再試行',load,'secondary'));
+    } finally { loading = false; }
+  };
+}
 async function studentPage() {
   if (!studentPageKey) return empty('先生に完了状況を共有するには、生徒専用QRから開いてください。');
   const page = await checked(db.rpc('kokugo_read_mypage',{p_member:studentPageKey}));
@@ -1608,11 +1714,15 @@ async function studentPage() {
   const goals = el('div');
   const loadGoals = buildStudentGoals(goals);
   const tests = el('div');
+  const records = el('div');
+  const kanjiTests = page.notices.filter(hasKanjiTest);
+  const loadTestRecords = buildTestRecords(records,kanjiTests);
   const rooms = [
     ['お知らせ',notices],
     ['問題',questions],
     ['目標',goals],
-    ['テスト確認',tests]
+    ['テスト確認',tests],
+    ['小テスト記録',records]
   ];
   const navigation = el('nav','','student-rooms');
   navigation.setAttribute('aria-label','マイページの部屋');
@@ -1622,6 +1732,7 @@ async function studentPage() {
       room.hidden = !active;
       navigation.children[roomIndex].setAttribute('aria-pressed',String(active));
       if (active && room === goals) loadGoals();
+      if (active && room === records) loadTestRecords();
     });
   }
   rooms.forEach(([label,room],index) => {
@@ -1673,7 +1784,6 @@ async function studentPage() {
   }
 
   tests.append(el('h2','テスト確認'));
-  const kanjiTests = page.notices.filter(hasKanjiTest);
   if (!kanjiTests.length) section('公開中の漢字テストはありません',tests);
   for (const notice of kanjiTests) tests.append(noticeCard(notice,'kanji'));
   await shareDailyCompletion(japanDate.format(new Date()));
