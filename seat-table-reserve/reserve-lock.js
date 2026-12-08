@@ -20,7 +20,7 @@
   function openSeatTable() {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = 'app.js?v=reserve-lock-1';
+      script.src = 'app.js?v=trial-print-color-2';
       script.onload = resolve;
       script.onerror = reject;
       document.head.append(script);
