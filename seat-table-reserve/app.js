@@ -1169,7 +1169,10 @@ const rightSolo = !!(rightName && soloMap[soloComboKey(rightName, seat.right && 
 const blockRight = leftSolo && !rightName;
 const blockLeft = rightSolo && !leftName;
 
-const sideHtml = (side, key, blocked)=>`
+const sideHtml = (side, key, blocked)=>{
+const trial = isTrialLesson(side);
+const status = trial && side.status === "course" ? "normal" : side.status;
+return `
 <div class="cell${blocked?" solo-blocked":""}">
 <input list="subjectList" class="subject-select js-subject" data-side="${key}" value="${escapeHtml(side.subject)}" placeholder="—">
 ${blocked?soloSlashMarkHtml():""}
@@ -1178,16 +1181,17 @@ ${blocked?soloSlashMarkHtml():""}
 <input type="text" class="grade-input js-grade" data-side="${key}" value="${escapeHtml(side.grade)}" placeholder="学年">
 ${blocked?soloSlashMarkHtml():""}
 </div>
-<div class="cell student-cell status-${side.status} js-student-cell${blocked?" solo-blocked":""}${isTrialLesson(side)?" trial-active":""}" data-side="${key}">
+<div class="cell student-cell status-${status} js-student-cell${blocked?" solo-blocked":""}${trial?" trial-active":""}" data-side="${key}">
 <select class="student-select js-student" data-side="${key}">${studOpts(side.student)}</select>
 <div class="status-buttons">
-<button type="button" class="js-status ${side.status==='course'?'active course':''}" data-side="${key}" data-status="course">講習</button>
+<button type="button" class="js-status ${status==='course'?'active course':''}" data-side="${key}" data-status="course"${trial?" disabled":""}>講習</button>
 <button type="button" class="js-status ${side.status==='transfer'?'active transfer':''}" data-side="${key}" data-status="transfer">振替</button>
 <button type="button" class="js-status ${side.status==='absent'?'active absent':''}" data-side="${key}" data-status="absent">欠席</button>
 <button type="button" class="js-trial-toggle${isTrialLesson(side)?" active":""}" data-side="${key}" aria-pressed="${isTrialLesson(side)}">体験授業</button>
 </div>
 ${blocked?soloSlashMarkHtml():""}
 </div>`;
+};
 
 return `
 <div class="seat-row-wrap ${si%2===1?'alt-row':''}" data-seat-index="${si}">
@@ -1367,6 +1371,14 @@ const active = isTrialLesson(cell);
 const studentCell = t.closest(".student-cell");
 const trialButton = studentCell.querySelector(".js-trial-toggle");
 studentCell.classList.toggle("trial-active", active);
+if(cell.status === "course"){
+studentCell.classList.toggle("status-course", !active);
+studentCell.classList.toggle("status-normal", active);
+}
+const courseButton = studentCell.querySelector('[data-status="course"]');
+courseButton.disabled = active;
+courseButton.classList.toggle("active", !active && cell.status === "course");
+courseButton.classList.toggle("course", !active && cell.status === "course");
 trialButton.classList.toggle("active", active);
 trialButton.setAttribute("aria-pressed", String(active));
 }
@@ -1457,8 +1469,9 @@ const idx = seatRowIndex(status);
 const side = status.dataset.side;
 const val = status.dataset.status;
 if(idx>-1){
-const cur = block.seats[idx][side].status;
-block.seats[idx][side].status = (cur===val) ? "normal" : val;
+const seatSide = block.seats[idx][side];
+if(val === "course" && isTrialLesson(seatSide)) return;
+seatSide.status = (seatSide.status===val) ? "normal" : val;
 saveState(); renderSeatView();
 }
 return;
