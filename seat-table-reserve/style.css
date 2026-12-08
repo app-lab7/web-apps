@@ -678,7 +678,7 @@ box-shadow: inset 4px 0 0 #d4a017;
 content: "体";
 color: #795b00;
 }
-#view-seat .student-cell:has(.js-solo-toggle.active):not(.status-course):not(.status-transfer):not(.status-absent){
+#view-seat .student-cell:has(.js-solo-toggle.active):not(.status-course):not(.status-transfer):not(.status-absent):not(.trial-active){
 background: #faf6fc !important;
 box-shadow: inset 4px 0 0 #8e44ad;
 }
@@ -1010,7 +1010,13 @@ position:relative;
 content:"振"; position:absolute; right:0.6mm; top:0;
 font-size:7pt; font-weight:700; color:#1b5e34; line-height:1.1;
 }
-.student-cell.trial-active{ position:relative; }
+.student-cell.trial-active{
+position:relative;
+background:#fff9db !important;
+border:1.6pt solid #d4a017 !important;
+-webkit-print-color-adjust:exact;
+print-color-adjust:exact;
+}
 .student-cell.trial-active::after{
 content:"体"; position:absolute; right:0.6mm; top:0;
 font-size:7pt; font-weight:700; color:#795b00; line-height:1.1;
@@ -1018,7 +1024,7 @@ font-size:7pt; font-weight:700; color:#795b00; line-height:1.1;
  /* 欠席の生徒は印刷では名前を出さない（席は空けて残す） */
 .student-cell.status-absent select,
 .student-cell.status-absent input{ visibility:hidden !important; }
-.student-cell.status-absent{ background:#fbe6e3 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; border-left:1.4pt dashed #c0392b; }
+.student-cell.status-absent:not(.trial-active){ background:#fbe6e3 !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; border-left:1.4pt dashed #c0392b; }
 .group-row{ background:#f6f2fd !important; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 .chip{ font-size:8pt; padding:1.5px 5.5px; }
 .chip button{ display:none; }
