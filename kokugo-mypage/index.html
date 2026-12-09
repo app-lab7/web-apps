@@ -582,7 +582,7 @@ function drawKanjiCatalog(parent,classTitle,enqueue) {
     grid.append(wrapper);
     return select;
   }
-  const grade = selectField('学年',[['2','中2'],['3','中3']]);
+  const grade = selectField('教材',[['2','中2'],['3','中3'],['entrance','中3 入試対策（愛知の国語）']]);
   grade.value = /中学?[2２](?![0-9０-９])/.test(classTitle) ? '2' : '3';
   const unit = selectField('テストの回',[]);
   const kind = selectField('添付するPDF',[['question','問題だけ'],['answer','解答だけ'],['both','問題と解答']]);
@@ -590,7 +590,29 @@ function drawKanjiCatalog(parent,classTitle,enqueue) {
   status.setAttribute('role','status');
   let catalog;
   let loading = false;
+  let entrancePdf;
+  const entranceUnits = Array.from({length:10},(_,index) => ({unit:index+1,title:index < 5 ? '基本・練習' : '復習'}));
   const add = button('選んだPDFを添付',async () => {
+    if (grade.value === 'entrance') {
+      const round = Number(unit.value);
+      if (!entranceUnits.some(item => item.unit === round)) alertUser('添付するテストを選んでください。');
+      const types = kind.value === 'both' ? ['question','answer'] : [kind.value];
+      const {PDFDocument} = await import('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm');
+      if (!entrancePdf) {
+        const response = await fetch(new URL('ch3-kanji-tests-01-10.pdf',location.href));
+        if (!response.ok) alertUser('入試対策のPDFを読み込めませんでした。');
+        entrancePdf = await PDFDocument.load(await response.arrayBuffer());
+      }
+      const files = await Promise.all(types.map(async type => {
+        const pdf = await PDFDocument.create();
+        const [page] = await pdf.copyPages(entrancePdf,[round-1+(type === 'answer' ? 10 : 0)]);
+        pdf.addPage(page);
+        const name = '中3 入試対策 漢字テスト 第'+round+'回（'+(type === 'answer' ? '解答' : '問題')+'）.pdf';
+        return new File([await pdf.save()],name,{type:'application/pdf'});
+      }));
+      enqueue(files);
+      return 'PDFを添付しました。「公開する」または「変更を公開」で生徒に表示されます。';
+    }
     const selected = catalog?.find(row => row.grade === Number(grade.value) && row.unit === Number(unit.value));
     if (!selected) alertUser('添付するテストを選んでください。');
     const types = kind.value === 'both' ? ['question','answer'] : [kind.value];
@@ -610,7 +632,8 @@ function drawKanjiCatalog(parent,classTitle,enqueue) {
   },'secondary');
   function showUnits() {
     unit.replaceChildren();
-    for (const row of (catalog || []).filter(row => row.grade === Number(grade.value))) {
+    const units = grade.value === 'entrance' ? entranceUnits : (catalog || []).filter(row => row.grade === Number(grade.value));
+    for (const row of units) {
       const option = el('option','第'+row.unit+'回 '+row.title);
       option.value = String(row.unit);
       unit.append(option);
@@ -627,10 +650,10 @@ function drawKanjiCatalog(parent,classTitle,enqueue) {
       status.textContent = catalog.length ? '' : '教材はまだ登録されていません。';
       showUnits();
     } catch {
-      status.textContent = '教材を読み込めませんでした。閉じてから開くと再試行できます。';
+      status.textContent = '既存教材を読み込めませんでした。「中3 入試対策（愛知の国語）」は選択できます。';
     } finally { loading = false; }
   }
-  grade.onchange = showUnits;
+  grade.onchange = () => { showUnits(); if (grade.value !== 'entrance') loadCatalog(); };
   panel.addEventListener('toggle',() => { if (panel.open) loadCatalog(); });
   panel.append(grid,add,status);
   parent.append(panel);
