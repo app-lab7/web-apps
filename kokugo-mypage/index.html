@@ -1731,9 +1731,16 @@ async function shareHomework(noticeId,done) {
     return shared;
   } catch { return false; }
 }
+const shareSecretPattern = /^[0-9a-f]{64}$/;
 function studentShareIdentity() {
-  const secret = new URLSearchParams(location.hash.slice(1)).get('goal');
-  return secret && /^[0-9a-f]{64}$/.test(secret) ? {p_member:studentPageKey,p_secret:secret} : null;
+  if (teacher || !studentPageKey) return null;
+  const fromLink = new URLSearchParams(location.hash.slice(1)).get('goal');
+  if (fromLink && shareSecretPattern.test(fromLink)) {
+    try { localStorage.setItem(deviceKey('share-secret'),fromLink); } catch {}
+    return {p_member:studentPageKey,p_secret:fromLink};
+  }
+  const saved = readDevice('share-secret');
+  return saved && shareSecretPattern.test(saved) ? {p_member:studentPageKey,p_secret:saved} : null;
 }
 function testResultDate(notice) {
   return notice.test || notice.lesson;
@@ -1865,7 +1872,7 @@ function buildTestRecords(parent,notices) {
   }
   const identity = studentShareIdentity();
   if (!identity) {
-    section('点数を記録するには、先生から共有機能付きの専用QRを受け取ってください。',panel);
+    section('点数の入力には、共有用の生徒リンクをこの端末で一度開いてください。',panel);
     return async () => {};
   }
   let loaded = false;
@@ -2029,6 +2036,7 @@ async function studentPage(pageToRender) {
   await shareDailyCompletion(japanDate.format(new Date()));
 }
 if (!teacher) {
+  studentShareIdentity();
   const refresh = get('student-refresh');
   refresh.hidden = false;
   refresh.append(button('更新',refreshStudentPage,'secondary'));
