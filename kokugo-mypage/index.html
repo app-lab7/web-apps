@@ -78,6 +78,8 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .goal-item-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .goal-item-actions button{margin:0}
 .goal-item-editor{margin:8px 0}
+
+.score-room-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:8px 0}.score-room-tools label{flex:1 1 180px;margin:0}.score-room-tools button{margin:0}.score-room-status{font-size:.9rem;margin:8px 0}.score-scroll{overflow:auto;max-height:65vh;border:1px solid #d3deeb;border-radius:9px}.score-grid{border-collapse:separate;border-spacing:0;min-width:100%;width:max-content;font-variant-numeric:tabular-nums}.score-grid th,.score-grid td{border-bottom:1px solid #dce4f0;border-right:1px solid #e4eaf3;padding:8px 10px;text-align:center}.score-grid td{min-width:115px}.score-grid thead th{position:sticky;top:0;z-index:2;background:#edf3ff}.score-grid th[scope=row],.score-grid thead th:first-child{position:sticky;left:0;text-align:left;min-width:120px;max-width:165px;white-space:normal;overflow-wrap:anywhere}.score-grid th[scope=row]{z-index:1;background:#f5f8ff}.score-grid thead th:first-child{z-index:3}.score-grid tr:nth-child(even) td{background:#f8faff}.score-grid small{display:block;font-weight:400;color:#435575}.score-test-name{display:block;max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.score-missing{color:#55617a;font-size:.84rem}.score-entry-value{font-weight:700;white-space:nowrap}.student-refresh{display:flex;justify-content:flex-end;margin:0 0 8px}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -94,6 +96,7 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 </section>
 <div id="account" hidden><button class="secondary" id="reload">最新の情報を表示</button><button class="secondary" id="logout">ログアウト</button></div>
 <section id="daily-exam" hidden></section>
+<div id="student-refresh" class="student-refresh" hidden></div>
 <div id="app"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
@@ -289,6 +292,7 @@ function noticeCard(notice,content) {
   }
   return card;
 }
+let activeStudentRoom = 0;
 async function render() {
   refreshRosterProgress = undefined;
   app.replaceChildren();
@@ -382,16 +386,22 @@ async function teacherPage() {
   const noticesView = el('div');
   const studentsTab = button('生徒一覧',() => activate('students'));
   const noticesTab = button('お知らせ',() => activate('notices'));
+  const scoresView = el('div');
+  const scoresTab = button('小テスト結果',() => activate('scores'));
+  const loadScoresRoom = buildTeacherScores(scoresView,members,notices);
   function activate(tab) {
     teacherTab = tab;
     studentsView.hidden = tab !== 'students';
     noticesView.hidden = tab !== 'notices';
+    scoresView.hidden = tab !== 'scores';
+    scoresTab.setAttribute('aria-pressed',String(tab === 'scores'));
+    if (tab === 'scores') loadScoresRoom();
     studentsTab.setAttribute('aria-pressed',String(tab === 'students'));
     noticesTab.setAttribute('aria-pressed',String(tab === 'notices'));
     if (tab === 'students') refreshRosterProgress?.();
   }
-  tabs.append(studentsTab,noticesTab);
-  app.append(tabs,studentsView,noticesView);
+  tabs.append(studentsTab,noticesTab,scoresTab);
+  app.append(tabs,studentsView,noticesView,scoresView);
   activate(teacherTab);
 
   const roster = el('div');
@@ -429,6 +439,118 @@ async function teacherPage() {
     saved.body.append(card);
   }
   if (!published.length) history.append(el('p','公開中のお知らせはありません。','muted'));
+}
+function buildTeacherScores(parent,members,notices) {
+  const room = section('小テスト結果',parent);
+  const tests = notices.filter(hasKanjiTest).sort((a,b) => testResultDate(b).localeCompare(testResultDate(a)));
+  if (!members.length || !tests.length) {
+    room.append(el('p',members.length ? '公開中の漢字小テストはありません。' : '生徒を登録すると結果を確認できます。','muted'));
+    return () => {};
+  }
+  const controls = el('div','','score-room-tools');
+  const testLabel = el('label','表示するテスト');
+  const picker = el('select');
+  const all = el('option','すべてのテスト');
+  all.value = '';
+  picker.append(all);
+  for (const test of tests) {
+    const option = el('option',dateText(testResultDate(test))+'　'+(testResultLabel(test) || '漢字小テスト'));
+    option.value = test.id;
+    picker.append(option);
+  }
+  testLabel.append(picker);
+  const search = input(controls,'生徒名で検索','score-search',{type:'search'});
+  const summary = el('p','','score-room-status muted');
+  summary.setAttribute('role','status');
+  const output = el('div');
+  const records = new Map();
+  let loading = false;
+  let loaded = false;
+  const reload = button('結果を更新',() => load(true),'secondary');
+  controls.prepend(testLabel);
+  controls.append(reload);
+  room.append(controls,summary,output);
+
+  function draw() {
+    if (!loaded) return;
+    const query = search.value.trim().toLocaleLowerCase('ja');
+    const shown = members.filter(member => member.label.toLocaleLowerCase('ja').includes(query));
+    const columns = picker.value ? tests.filter(test => test.id === picker.value) : tests;
+    summary.textContent = '生徒 '+shown.length+' / '+members.length+'人 · テスト '+columns.length+'件';
+    output.replaceChildren();
+    if (!shown.length) {
+      output.append(el('p','該当する生徒がいません。','muted'));
+      return;
+    }
+    const scroll = el('div','','score-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role','region');
+    scroll.setAttribute('aria-label','生徒別の小テスト結果表');
+    const table = el('table','','score-grid');
+    const header = el('tr');
+    const student = el('th','生徒');
+    student.scope = 'col';
+    header.append(student);
+    for (const test of columns) {
+      const heading = el('th');
+      heading.scope = 'col';
+      const title = testResultLabel(test) || '漢字小テスト';
+      const name = el('span',title,'score-test-name');
+      name.title = title;
+      const count = shown.filter(member => records.has(member.id+':'+test.id)).length;
+      heading.append(el('strong',dateText(testResultDate(test))),name,el('small','入力済 '+count+' / '+shown.length+'人'));
+      header.append(heading);
+    }
+    const head = el('thead');
+    head.append(header);
+    const body = el('tbody');
+    for (const member of shown) {
+      const row = el('tr');
+      const label = el('th',member.label);
+      label.scope = 'row';
+      row.append(label);
+      for (const test of columns) {
+        const record = records.get(member.id+':'+test.id);
+        row.append(record ? el('td',record.score+' / '+record.max_score+' 点','score-entry-value')
+          : el('td','未入力','score-missing'));
+      }
+      body.append(row);
+    }
+    table.append(head,body);
+    scroll.append(table);
+    output.append(scroll);
+  }
+
+  async function load(force = false) {
+    if (loading || (loaded && !force)) return;
+    loading = true;
+    reload.disabled = true;
+    summary.textContent = '小テスト結果を読み込み中…';
+    const next = new Map();
+    try {
+      for (let start = 0; start < tests.length; start += 25) {
+        const ids = tests.slice(start,start+25).map(test => test.id);
+        for (let offset = 0;; offset += 500) {
+          const rows = await checked(db.from('kokugo_test_results').select('member_id,notice_id,score,max_score')
+            .in('notice_id',ids).order('notice_id').order('member_id').range(offset,offset+499));
+          for (const row of rows) next.set(row.member_id+':'+row.notice_id,row);
+          if (rows.length < 500) break;
+        }
+      }
+      records.clear();
+      for (const [key,row] of next) records.set(key,row);
+      loaded = true;
+      draw();
+    } catch {
+      summary.textContent = '結果を取得できませんでした。「結果を更新」で再試行できます。';
+    } finally {
+      loading = false;
+      reload.disabled = false;
+    }
+  }
+  picker.onchange = draw;
+  search.oninput = draw;
+  return load;
 }
 function lessonParts(value) {
   const date = new Date(value);
@@ -1800,9 +1922,24 @@ function buildTestRecords(parent,notices) {
     } finally { loading = false; }
   };
 }
-async function studentPage() {
+function readStudentPage() {
+  return checked(db.rpc('kokugo_read_mypage',{p_member:studentPageKey}));
+}
+async function refreshStudentPage() {
+  if (!studentPageKey) {
+    refreshDaily(true);
+    return '表示を更新しました。';
+  }
+  const page = await readStudentPage();
+  if (!page) alertUser('マイページを取得できませんでした。先生にQRを確認してください。');
+  app.before(get('daily-exam'));
+  app.replaceChildren();
+  await studentPage(page);
+  return '最新の情報に更新しました。';
+}
+async function studentPage(pageToRender) {
   if (!studentPageKey) return empty('先生に完了状況を共有するには、生徒専用QRから開いてください。');
-  const page = await checked(db.rpc('kokugo_read_mypage',{p_member:studentPageKey}));
+  const page = pageToRender ?? await readStudentPage();
   if (!page) {
     get('daily-exam').hidden = true;
     return empty('このマイページは開けません。先生にQRを確認してください。');
@@ -1829,6 +1966,7 @@ async function studentPage() {
   const navigation = el('nav','','student-rooms');
   navigation.setAttribute('aria-label','マイページの部屋');
   function showRoom(index) {
+    activeStudentRoom = index;
     rooms.forEach(([,room],roomIndex) => {
       const active = roomIndex === index;
       room.hidden = !active;
@@ -1847,7 +1985,7 @@ async function studentPage() {
   });
   questions.append(get('daily-exam'));
   app.append(navigation,...rooms.map(([,room]) => room));
-  showRoom(0);
+  showRoom(activeStudentRoom);
 
   const homework = page.notices.filter(hasHomework);
   notices.append(el('h2','お知らせ'),nextLessonBanner(page.next_lesson_at));
@@ -1891,6 +2029,9 @@ async function studentPage() {
   await shareDailyCompletion(japanDate.format(new Date()));
 }
 if (!teacher) {
+  const refresh = get('student-refresh');
+  refresh.hidden = false;
+  refresh.append(button('更新',refreshStudentPage,'secondary'));
   refreshDaily();
   setInterval(refreshDaily,30000);
   document.addEventListener('visibilitychange',() => {if (!document.hidden) refreshDaily();});
