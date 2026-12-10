@@ -9,7 +9,7 @@
   <meta name="color-scheme" content="light">
   <title>制作案件 | イロハミント</title>
   <link rel="stylesheet" href="./style.css?v=customer-order">
-  <script type="module" src="./app.js?v=progress-sync-poc"></script>
+  <script type="module" src="./app.js?v=progress-sync-device"></script>
 </head>
 <body>
   <header class="top">
@@ -94,6 +94,9 @@
     <div class="dialog-head"><h2 id="sync-title">進捗共有（試作）</h2><button id="sync-close" class="close" type="button" aria-label="閉じる">×</button></div>
     <div class="backup-body">
       <p>共有を選んだ案件だけを、専用のGoogleシートに同期します。案件の呼び名は自動で作り、本名・URL・元のメモや自由記述は送信しません。</p>
+      <label>承認済みの同期先（HTTPS） <input id="sync-server" type="url" autocomplete="off" spellcheck="false"></label>
+      <div class="backup-actions"><button id="sync-pair" class="button secondary" type="button">この端末の登録情報を表示</button><button id="sync-server-apply" class="button primary" type="button">登録済みの同期先を使う</button></div>
+      <textarea id="sync-public-key" aria-label="端末の登録用公開情報" readonly hidden></textarea>
       <label>Google OAuth クライアントID <input id="sync-client" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <div class="backup-actions"><button id="sync-connect" class="button primary" type="button">Googleに接続して同期</button><a id="sync-sheet" target="_blank" rel="noopener noreferrer" hidden>専用シートを開く</a></div>
       <p id="sync-status" role="status">未接続</p>
@@ -144,4 +147,5 @@
   </template>
 </body>
 </html>
+
 
