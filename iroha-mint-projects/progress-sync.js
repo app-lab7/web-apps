@@ -1,3 +1,4 @@
+import { mountBulk, prepareBulk } from './bulk-share.mjs?v=1';
 import { progressDevice } from './progress-device.mjs?v=1';
 import { stages, plans } from './model.js?v=project-status';
 
@@ -75,6 +76,17 @@ export function mountProgressSync(listProjects) {
     if(!r.ok) throw new Error('シートに同期できませんでした（'+r.status+'）。');
     return r.json();
   }
+  function serialize(work) {
+    tail=tail.catch(()=>{}).then(()=>navigator.locks ? navigator.locks.request(KEY,work) : work());
+    return tail;
+  }
+  function ready(c=read()) {
+    return Boolean(c.server||(FILE_ID.test(c.file)&&token&&Date.now()<expires));
+  }
+  async function sendRows(c,rows) {
+    if (c.server) await getDevice().submit(c.server,rows);
+    else await api('/'+c.file+':batchUpdate',writeRequest(rows));
+  }
   function run() {
     const work = async () => {
       const c = read();
@@ -85,13 +97,11 @@ export function mountProgressSync(listProjects) {
       }
       try {
         const rows = rowsFor(await listProjects(), read().entries);
-        if (c.server) await getDevice().submit(c.server,rows);
-        else await api('/'+c.file+':batchUpdate',writeRequest(rows));
+        await sendRows(c,rows);
         say((rows.length-1)+'件の共有情報を同期しました。');
       } catch(error) { say(error.message+' 端末の案件データは変更されていません。'); }
     };
-    tail=tail.catch(()=>{}).then(()=>navigator.locks ? navigator.locks.request(KEY,work) : work());
-    return tail;
+    return serialize(work);
   }
   function identity() {
     if (!gis) gis = new Promise((resolve,reject) => {
@@ -165,6 +175,26 @@ export function mountProgressSync(listProjects) {
       await run();
     } catch(error) { say(error.message); } finally { button.disabled=false; }
   });
+  mountBulk({
+    listProjects, getEntries:()=>read().entries, ready:()=>{try{return ready();}catch{return false;}},
+    apply: reviewed=>serialize(async()=>{
+      const settings=read();
+      if(!ready(settings))throw Error('共有先が未接続です。先に接続してください。');
+      const projects=await listProjects();
+      const {entries,added}=prepareBulk(projects,settings.entries,reviewed);
+      if(!added)return 0;
+      const rows=rowsFor(projects,entries);
+      const currentIds=new Set(projects.map(p=>p.id));
+      if(rows.length-1!==Object.keys(entries).filter(id=>currentIds.has(id)).length)
+        throw Error('共有前の件数確認に失敗しました。案件は送信していません。');
+      try{await sendRows(settings,rows);}catch{throw Error('送信結果を確認できませんでした。案件の本体は端末に残っています。接続確認後にもう一度お試しください。');}
+      const current=read();
+      const addedEntries=Object.fromEntries(Object.entries(entries).filter(([id])=>!Object.hasOwn(settings.entries,id)));
+      try{save({...current,entries:{...current.entries,...addedEntries}});}
+      catch{throw Error('送信は完了しましたが、この端末に共有設定を保存できませんでした。再送前に接続先を確認してください。');}
+      return added;
+    })
+  });
   try { if (read().server) void run(); else if (read().file) say('Googleに再接続すると最新の案件を同期します。'); } catch { /* Optional sync is unavailable. */ }
   return {
     showProject(id) {
@@ -190,4 +220,5 @@ export function mountProgressSync(listProjects) {
     }
   };
 }
+
 
