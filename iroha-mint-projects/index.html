@@ -9,7 +9,7 @@
   <meta name="color-scheme" content="light">
   <title>制作案件 | イロハミント</title>
   <link rel="stylesheet" href="./style.css?v=customer-order">
-  <script type="module" src="./app.js?v=customer-order"></script>
+  <script type="module" src="./app.js?v=progress-sync-poc"></script>
 </head>
 <body>
   <header class="top">
@@ -18,7 +18,7 @@
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 17c0-5 2.8-8.2 9-9.4M9 18c5 .5 8.7-2.7 9-11-6-.7-12 2.2-12 7.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         <span><strong>イロハミント</strong><small>制作管理</small></span>
       </a>
-      <div class="header-actions"><button id="backup" class="button secondary" type="button">バックアップ</button><button id="export" class="button secondary icon-button" type="button" disabled><span aria-hidden="true">↓</span> CSV出力</button></div>
+      <div class="header-actions"><button id="sync-open" class="button secondary" type="button">進捗共有</button><button id="backup" class="button secondary" type="button">バックアップ</button><button id="export" class="button secondary icon-button" type="button" disabled><span aria-hidden="true">↓</span> CSV出力</button></div>
     </div>
   </header>
   <main class="wrap">
@@ -65,6 +65,8 @@
           <label>制作段階<select name="stage" required></select></label>
           <label>制作プラン<select name="plan"></select></label>
           <label class="prototype-check wide"><input name="prototypeReady" type="checkbox"> 試作済み</label>
+          <label class="prototype-check wide"><input id="sync-opt" type="checkbox"> この案件の進捗と金額を共有する（本名・URL・メモは送信しません）</label>
+          <label class="wide">共有用の次の作業<select id="sync-task"></select></label>
           <label>公開予定日<input name="deadline" type="date" max="9999-12-31"></label>
           <label>次にやること<input name="next" maxlength="200" placeholder="例　トップページの初稿を送る"></label>
         </div></fieldset>
@@ -87,6 +89,17 @@
       <footer class="dialog-foot"><button id="delete" type="button" class="button danger" hidden>削除</button><div><button type="button" class="button secondary" data-close>キャンセル</button><button id="save" type="submit" class="button primary">保存する</button></div></footer>
     </form>
   </dialog>
+  <p id="sync-indicator" class="muted" role="status" hidden></p>
+  <dialog id="sync-dialog" aria-labelledby="sync-title">
+    <div class="dialog-head"><h2 id="sync-title">進捗共有（試作）</h2><button id="sync-close" class="close" type="button" aria-label="閉じる">×</button></div>
+    <div class="backup-body">
+      <p>共有を選んだ案件だけを、専用のGoogleシートに同期します。案件の呼び名は自動で作り、本名・URL・元のメモや自由記述は送信しません。</p>
+      <label>Google OAuth クライアントID <input id="sync-client" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <div class="backup-actions"><button id="sync-connect" class="button primary" type="button">Googleに接続して同期</button><a id="sync-sheet" target="_blank" rel="noopener noreferrer" hidden>専用シートを開く</a></div>
+      <p id="sync-status" role="status">未接続</p>
+    </div>
+  </dialog>
+
   <dialog id="backup-dialog" aria-labelledby="backup-title">
     <div class="dialog-head"><h2 id="backup-title">バックアップ</h2><button id="backup-close" class="close" type="button" aria-label="閉じる">×</button></div>
     <div class="backup-body">
@@ -131,3 +144,4 @@
   </template>
 </body>
 </html>
+
