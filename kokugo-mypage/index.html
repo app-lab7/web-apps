@@ -82,6 +82,8 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .score-room-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:8px 0}.score-room-tools label{flex:1 1 180px;margin:0}.score-room-tools button{margin:0}.score-room-status{font-size:.9rem;margin:8px 0}.score-scroll{overflow:auto;max-height:65vh;border:1px solid #d3deeb;border-radius:9px}.score-grid{border-collapse:separate;border-spacing:0;min-width:100%;width:max-content;font-variant-numeric:tabular-nums}.score-grid th,.score-grid td{border-bottom:1px solid #dce4f0;border-right:1px solid #e4eaf3;padding:8px 10px;text-align:center}.score-grid td{min-width:115px}.score-grid thead th{position:sticky;top:0;z-index:2;background:#edf3ff}.score-grid th[scope=row],.score-grid thead th:first-child{position:sticky;left:0;text-align:left;min-width:120px;max-width:165px;white-space:normal;overflow-wrap:anywhere}.score-grid th[scope=row]{z-index:1;background:#f5f8ff}.score-grid thead th:first-child{z-index:3}.score-grid tr:nth-child(even) td{background:#f8faff}.score-grid small{display:block;font-weight:400;color:#435575}.score-test-name{display:block;max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.score-missing{color:#55617a;font-size:.84rem}.score-entry-value{font-weight:700;white-space:nowrap}.student-refresh{display:flex;justify-content:flex-end;margin:0 0 8px}
 
 .score-averages{display:grid;gap:3px;text-align:left;margin:6px 0 0;padding:6px 7px;background:#fff;border:1px solid #d3deeb;border-radius:6px;font-size:.8rem;white-space:nowrap}.score-averages b{color:#2c436d}.score-test-badge{display:block;font-size:.73rem;font-weight:400;color:#654b34}.member-gender-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:0 0 10px}.member-gender-form label{flex:1 1 150px;margin:0}.member-gender-form button{margin:0}
+
+.goal-overview{width:100%;min-width:350px}.goal-overview td{min-width:0;padding:6px 9px}.goal-overview th[scope=row],.goal-overview thead th:first-child{min-width:90px}.goal-overview td:nth-child(2){white-space:nowrap}.goal-overview td:last-child{text-align:left;width:100%}.goal-overview-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}.goal-overview-list li{display:flex;align-items:baseline;gap:6px;overflow-wrap:anywhere}.goal-overview-list .badge{flex:none;font-size:.76rem}.goal-overview-list .goal{margin:0;white-space:pre-wrap}.goal-overview .muted{font-size:.85rem}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -391,6 +393,9 @@ async function teacherPage() {
   const scoresView = el('div');
   const scoresTab = button('小テスト結果',() => activate('scores'));
   const loadScoresRoom = buildTeacherScores(scoresView,members,notices);
+  const goalsView = el('div');
+  const goalsTab = button('目標一覧',() => activate('goals'));
+  const loadGoalsRoom = buildTeacherGoals(goalsView,members);
   function activate(tab) {
     teacherTab = tab;
     studentsView.hidden = tab !== 'students';
@@ -398,12 +403,15 @@ async function teacherPage() {
     scoresView.hidden = tab !== 'scores';
     scoresTab.setAttribute('aria-pressed',String(tab === 'scores'));
     if (tab === 'scores') loadScoresRoom();
+    goalsView.hidden = tab !== 'goals';
+    goalsTab.setAttribute('aria-pressed',String(tab === 'goals'));
+    if (tab === 'goals') loadGoalsRoom();
     studentsTab.setAttribute('aria-pressed',String(tab === 'students'));
     noticesTab.setAttribute('aria-pressed',String(tab === 'notices'));
     if (tab === 'students') refreshRosterProgress?.();
   }
-  tabs.append(studentsTab,noticesTab,scoresTab);
-  app.append(tabs,studentsView,noticesView,scoresView);
+  tabs.append(studentsTab,noticesTab,scoresTab,goalsTab);
+  app.append(tabs,studentsView,noticesView,scoresView,goalsView);
   activate(teacherTab);
 
   const roster = el('div');
@@ -579,6 +587,108 @@ function buildTeacherScores(parent,members,notices) {
     }
   }
   picker.onchange = draw;
+  search.oninput = draw;
+  return load;
+}
+function buildTeacherGoals(parent,members) {
+  const room = section('目標一覧',parent);
+  if (!members.length) {
+    room.append(el('p','生徒を登録すると、目標を確認できます。','muted'));
+    return () => {};
+  }
+  const controls = el('div','','score-room-tools');
+  const search = input(controls,'生徒名で検索','goal-search',{type:'search'});
+  const summary = el('p','','score-room-status muted');
+  summary.setAttribute('role','status');
+  const output = el('div');
+  const refresh = button('目標一覧を更新',load,'secondary');
+  controls.append(refresh);
+  room.append(controls,summary,output);
+  let groups = new Map();
+  let loaded = false;
+  let loading = false;
+  const roster = [...members].sort((a,b) => Number(isPracticeMember(a)) - Number(isPracticeMember(b))
+    || a.label.localeCompare(b.label,'ja',{numeric:true}));
+
+  function draw() {
+    if (!loaded) return;
+    const query = search.value.trim().toLocaleLowerCase('ja');
+    const shown = roster.filter(member => member.label.toLocaleLowerCase('ja').includes(query));
+    summary.textContent = '生徒 '+shown.length+' / '+roster.length+'人';
+    output.replaceChildren();
+    if (!shown.length) {
+      output.append(el('p','該当する生徒がいません。','muted'));
+      return;
+    }
+    const scroll = el('div','','score-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role','region');
+    scroll.setAttribute('aria-label','生徒別の目標一覧');
+    const table = el('table','','score-grid goal-overview');
+    const head = el('thead');
+    const header = el('tr');
+    for (const title of ['生徒','達成数','目標']) {
+      const cell = el('th',title);
+      cell.scope = 'col';
+      header.append(cell);
+    }
+    head.append(header);
+    const body = el('tbody');
+    for (const member of shown) {
+      const goals = groups.get(member.id) || [];
+      const row = el('tr');
+      const name = el('th',member.label);
+      name.scope = 'row';
+      const count = el('td',goals.length ? goals.filter(goal => goal.done).length+' / '+goals.length : '—');
+      const detail = el('td');
+      if (!goals.length) detail.append(el('span','未登録','muted'));
+      else {
+        const list = el('ul','','goal-overview-list');
+        for (const goal of goals) {
+          const item = el('li');
+          item.append(el('span',goal.done ? '達成' : '未達成','badge'+(goal.done ? ' ok' : '')),
+            el('span',goal.goal,'goal'));
+          list.append(item);
+        }
+        detail.append(list);
+      }
+      row.append(name,count,detail);
+      body.append(row);
+    }
+    table.append(head,body);
+    scroll.append(table);
+    output.append(scroll);
+  }
+
+  async function load() {
+    if (loading) return;
+    loading = true;
+    refresh.disabled = true;
+    summary.textContent = '目標を読み込み中…';
+    const next = new Map();
+    try {
+      for (let start = 0; start < roster.length; start += 25) {
+        const ids = roster.slice(start,start+25).map(member => member.id);
+        for (let offset = 0;; offset += 500) {
+          const rows = await checked(db.from('kokugo_student_goals').select('member_id,goal,done')
+            .in('member_id',ids).order('member_id').order('created_at').order('id').range(offset,offset+499));
+          for (const goal of rows) {
+            if (!next.has(goal.member_id)) next.set(goal.member_id,[]);
+            next.get(goal.member_id).push(goal);
+          }
+          if (rows.length < 500) break;
+        }
+      }
+      groups = next;
+      loaded = true;
+      draw();
+    } catch {
+      summary.textContent = '目標を取得できませんでした。「目標一覧を更新」で再試行できます。';
+    } finally {
+      loading = false;
+      refresh.disabled = false;
+    }
+  }
   search.oninput = draw;
   return load;
 }
