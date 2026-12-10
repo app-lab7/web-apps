@@ -9,9 +9,11 @@ test('only approved fields leave the project and the key remains local',async()=
  const sent=[];
  const call=signingClient({get:async()=>pair},'https://test.invalid',async (u,req)=>{
     assert.equal(req.credentials,'omit');
-    const sig=Buffer.from(req.headers['X-Iroha-Signature'],'base64url');
-    assert(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},pair.publicKey,sig,new TextEncoder().encode(req.body)));
-    const b=JSON.parse(req.body);sent.push(b);
+    assert.equal(req.headers['Content-Type'],'text/plain;charset=UTF-8');
+    const envelope=JSON.parse(req.body);
+    const sig=Buffer.from(envelope.sig,'base64url');
+    assert(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},pair.publicKey,sig,new TextEncoder().encode(envelope.body)));
+    const b=JSON.parse(envelope.body);sent.push(b);
     return Response.json({state:b.kind==='ping'?'paired':'saved'});
  });
  await call('ping');await call('save',{rows:r,bulk:true});
@@ -19,3 +21,4 @@ test('only approved fields leave the project and the key remains local',async()=
  assert.equal(sent[1].bulk,true);
  assert.equal(pair.privateKey.extractable,false);
 });
+

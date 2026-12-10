@@ -25,11 +25,21 @@ export function signingClient(store,url=SYNC,fetcher=fetch){
  return async (kind,option={})=>{
   const identity=await store.get();
   if(!identity?.privateKey)throw Error('この端末を登録してください。');
-  now=Math.max(Date.now(),now+1);
-  const body=JSON.stringify(kind==='ping'?{v:1,kind,at:now}:{v:1,kind,at:now,bulk:option.bulk===true,rows:option.rows});
-  const signed=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},identity.privateKey,new TextEncoder().encode(body)));
-  const sig=btoa(String.fromCharCode(...signed)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
-  const response=await fetcher(url,{method:'POST',headers:{'Content-Type':'application/json','X-Iroha-Signature':sig},body,credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
+  let response;
+  for(let attempt=0;attempt<2;attempt++){
+    now=Math.max(Date.now(),now+1);
+    const body=JSON.stringify(kind==='ping'?{v:1,kind,at:now}:{v:1,kind,at:now,bulk:option.bulk===true,rows:option.rows});
+    const signed=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},identity.privateKey,new TextEncoder().encode(body)));
+    const sig=btoa(String.fromCharCode(...signed)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
+    try{
+      // CORS simple POST. Safari no longer needs a custom-header preflight.
+      response=await fetcher(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({body,sig}),credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
+      break;
+    }catch(error){
+      if(attempt===1)throw Error('接続が一時的に切れました。元の案件は端末に保存されています。');
+      await new Promise(resolve=>setTimeout(resolve,400));
+    }
+  }
   if(!response.ok){
     if(response.status===401||response.status===403)throw Error('この端末はまだ登録されていません。');
     throw Error('同期を確認できませんでした。元の案件は端末に残っています。');
@@ -109,7 +119,10 @@ export function mountLive(listProjects){
    save({...newest,active:true,dirty:newest.revision!==cfg.revision,entries:{...newest.entries,...addedEntries}});
    refresh();if(newest.revision!==cfg.revision)void auto();return added;
   })});
+ let pairingInFlight=false;
  async function finishPair(){
+  if(pairingInFlight)return;
+  pairingInFlight=true;
   try{
    const pending=JSON.parse(localStorage.getItem(PENDING)||'null');
    if(!Array.isArray(pending)||pending.length===0)return;
@@ -127,16 +140,18 @@ export function mountLive(listProjects){
     say(added+'件を共有しました。次からは「保存」だけで自動で共有します。');
    });
   }catch(e){
-   say(e.message+' 元の案件は変更していません。');
-  }
+   say(e.message);
+  }finally{pairingInFlight=false;}
  }
  const here=new URL(location.href);
  const returned=here.hash==='#iroha-connected';
  if(returned){here.hash='';here.searchParams.delete('iroha');history.replaceState(null,'',here);}
- if(returned||here.searchParams.get('iroha')==='setup'){
-   queueMicrotask(()=>{if(!dialog.open)dialog.showModal();if(returned)void finishPair();});
+ let interrupted=false;
+ try{interrupted=localStorage.getItem(PENDING)!==null;}catch{}
+ if(returned||interrupted||here.searchParams.get('iroha')==='setup'){
+   queueMicrotask(()=>{if(!dialog.open)dialog.showModal();if(returned||interrupted)void finishPair();});
  }
- globalThis.addEventListener('online',()=>void auto());
+ globalThis.addEventListener('online',()=>{void finishPair();void auto();});
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void auto();});
  refresh();void auto();
  return {
@@ -159,4 +174,5 @@ export function mountLive(listProjects){
   }
  };
 }
+
 
