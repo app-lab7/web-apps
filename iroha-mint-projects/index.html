@@ -9,7 +9,7 @@
   <meta name="color-scheme" content="light">
   <title>制作案件 | イロハミント</title>
   <link rel="stylesheet" href="./style.css?v=customer-order">
-  <script type="module" src="./app.js?v=progress-sync-device"></script>
+  <script type="module" src="./app.js?v=progress-sync-bulk"></script>
 </head>
 <body>
   <header class="top">
@@ -99,7 +99,19 @@
       <textarea id="sync-public-key" aria-label="端末の登録用公開情報" readonly hidden></textarea>
       <label>Google OAuth クライアントID <input id="sync-client" type="text" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
       <div class="backup-actions"><button id="sync-connect" class="button primary" type="button">Googleに接続して同期</button><a id="sync-sheet" target="_blank" rel="noopener noreferrer" hidden>専用シートを開く</a></div>
+      <div class="backup-actions"><button id="bulk-open" class="button secondary" type="button">既存案件を一括共有</button></div>
       <p id="sync-status" role="status">未接続</p>
+    </div>
+  </dialog>
+
+  <dialog id="bulk-dialog" aria-labelledby="bulk-title">
+    <div class="dialog-head"><h2 id="bulk-title">既存案件を一括共有</h2><button id="bulk-close" type="button" class="close" aria-label="閉じる">×</button></div>
+    <div class="backup-body">
+      <p>案件名は確認のためこの端末だけに表示します。送るのは別名・進捗・公開予定日・次の作業・プラン・金額だけです。お客様名、案件名、URL、メモは送らず、元の案件は消しません。</p>
+      <div class="backup-actions"><button id="bulk-all" type="button" class="button secondary">すべて選択</button><button id="bulk-none" type="button" class="button secondary">すべて解除</button></div>
+      <div id="bulk-candidates" style="max-height:40vh;overflow:auto" aria-label="未共有の案件"></div>
+      <p id="bulk-status" role="status"></p>
+      <button id="bulk-send" type="button" class="button primary" disabled>選んだ案件を一括共有</button>
     </div>
   </dialog>
 
@@ -147,5 +159,6 @@
   </template>
 </body>
 </html>
+
 
 
