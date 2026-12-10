@@ -1,9 +1,11 @@
 import { stages,plans } from './model.js?v=project-status';
 import { browserDeviceStore,progressDevice } from './progress-device.mjs?v=3';
-import { mountBulk,prepareBulk } from './bulk-share.mjs?v=2';
+import { candidates,mountBulk,prepareBulk } from './bulk-share.mjs?v=2';
 
 const SYNC='https://sqtgtzouaodytpkapmqn.supabase.co/functions/v1/iroha-minto-progress-v1';
 const KEY='iroha-minto-projects:live-progress-v1';
+const PENDING=KEY+':pairing';
+const PAIR='https://iroha-owner-connect.baystars1899.chatgpt.site/';
 const labels=new Map(stages.map(([key,label])=>[key,label]));
 const tasks={none:'',quote:'見積もりを作成',assets:'素材を確認',draft:'初稿を作成',review:'確認状況をチェック',revision:'修正を反映',publish:'公開前チェック',payment:'入金を確認'};
 const yen=v=>/^\d{1,12}$/.test(String(v??''))?Number(v):null;
@@ -66,6 +68,22 @@ export function mountLive(listProjects){
    try{await navigator.clipboard.writeText(keybox.value);say('登録コードをコピーしました。Shineのチャットに送ってください。');}
    catch{keybox.focus();keybox.select();say('選択した登録コードをコピーしてください。');}
  });
+ $('device-auto').addEventListener('click',async()=>{
+   const button=$('device-auto');
+   button.disabled=true;
+   try {
+    const cfg=read();
+    if(cfg.active){say('この端末の自動共有はすでにオンです。');return;}
+    const projects=await listProjects();
+    const review=candidates(projects,cfg.entries);
+    if(!review.length){say('このブラウザに移せる案件がありません。案件が入っているブラウザで開いてください。');return;}
+    if(review.length>500){say('500件を超えるため、一括共有から対象を選んでください。');return;}
+    const pub=await progressDevice({store}).pair();
+    localStorage.setItem(PENDING,JSON.stringify(review.map(({id,updatedAt})=>[id,updatedAt])));
+    location.assign(PAIR+'#IROHA1.'+pub.x+'.'+pub.y);
+   }catch {say('連携を始められませんでした。端末の案件はそのままです。');}
+   finally{button.disabled=false;}
+ });
  $('device-confirm').addEventListener('click',()=>void locked(async()=>{
    try{await send('ping');save({...read(),paired:true});refresh();}
    catch(e){say(e.message);}
@@ -91,6 +109,33 @@ export function mountLive(listProjects){
    save({...newest,active:true,dirty:newest.revision!==cfg.revision,entries:{...newest.entries,...addedEntries}});
    refresh();if(newest.revision!==cfg.revision)void auto();return added;
   })});
+ async function finishPair(){
+  try{
+   const pending=JSON.parse(localStorage.getItem(PENDING)||'null');
+   if(!Array.isArray(pending)||pending.length===0)return;
+   say('端末を確認して、共有対象だけを一括で同期しています。');
+   await locked(async()=>{
+    const cfg=read();
+    if(cfg.active){localStorage.removeItem(PENDING);refresh();return;}
+    await send('ping');
+    const projects=await listProjects(), review=new Map(pending);
+    const {entries,added}=prepareBulk(projects,cfg.entries,review);
+    if(!added)throw Error('同期する案件が見つかりませんでした。');
+    await send('save',{bulk:true,rows:projectLiveRows(projects,entries)});
+    save({...cfg,paired:true,active:true,dirty:false,entries});
+    localStorage.removeItem(PENDING);
+    say(added+'件を共有しました。次からは「保存」だけで自動で共有します。');
+   });
+  }catch(e){
+   say(e.message+' 元の案件は変更していません。');
+  }
+ }
+ const here=new URL(location.href);
+ const returned=here.hash==='#iroha-connected';
+ if(returned){here.hash='';here.searchParams.delete('iroha');history.replaceState(null,'',here);}
+ if(returned||here.searchParams.get('iroha')==='setup'){
+   queueMicrotask(()=>{if(!dialog.open)dialog.showModal();if(returned)void finishPair();});
+ }
  globalThis.addEventListener('online',()=>void auto());
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void auto();});
  refresh();void auto();
@@ -114,3 +159,4 @@ export function mountLive(listProjects){
   }
  };
 }
+

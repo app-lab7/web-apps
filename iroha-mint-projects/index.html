@@ -9,7 +9,7 @@
   <meta name="color-scheme" content="light">
   <title>制作案件 | イロハミント</title>
   <link rel="stylesheet" href="./style.css?v=customer-order">
-  <script type="module" src="./app.js?v=live-progress-v1"></script>
+  <script type="module" src="./app.js?v=iroha-auto-setup"></script>
 </head>
 <body>
   <header class="top">
@@ -94,9 +94,13 @@
     <div class="dialog-head"><h2 id="sync-title">進捗共有</h2><button id="sync-close" class="close" type="button" aria-label="閉じる">×</button></div>
     <div class="backup-body">
       <p>登録したこの端末から、選んだ案件だけを共有できます。本名・案件名・確認用URL・メモは送信しません。</p>
+      <p>最初に、このブラウザにある案件の共有対象の項目だけをまとめて登録します。次からは「保存」だけで更新されます。</p>
+      <div class="backup-actions"><button id="device-auto" class="button primary" type="button">この端末で自動共有をオン</button></div>
+      <details><summary>うまくいかない場合・対象を選ぶ</summary>
       <div class="backup-actions"><button id="device-generate" class="button secondary" type="button">端末登録コードを表示</button><button id="device-copy" class="button secondary" hidden type="button">コードをコピー</button></div>
       <textarea id="device-public-code" readonly hidden aria-label="端末登録コード"></textarea>
       <div class="backup-actions"><button id="device-confirm" class="button secondary" type="button">端末登録を確認</button><button id="bulk-open" class="button primary" type="button">既存案件を一括共有</button></div>
+      </details>
       <p id="sync-status" role="status">未接続</p>
     </div>
   </dialog>
@@ -153,4 +157,5 @@
   </template>
 </body>
 </html>
+
 
