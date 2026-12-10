@@ -81,7 +81,7 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 
 .score-room-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:8px 0}.score-room-tools label{flex:1 1 180px;margin:0}.score-room-tools button{margin:0}.score-room-status{font-size:.9rem;margin:8px 0}.score-scroll{overflow:auto;max-height:65vh;border:1px solid #d3deeb;border-radius:9px}.score-grid{border-collapse:separate;border-spacing:0;min-width:100%;width:max-content;font-variant-numeric:tabular-nums}.score-grid th,.score-grid td{border-bottom:1px solid #dce4f0;border-right:1px solid #e4eaf3;padding:8px 10px;text-align:center}.score-grid td{min-width:115px}.score-grid thead th{position:sticky;top:0;z-index:2;background:#edf3ff}.score-grid th[scope=row],.score-grid thead th:first-child{position:sticky;left:0;text-align:left;min-width:120px;max-width:165px;white-space:normal;overflow-wrap:anywhere}.score-grid th[scope=row]{z-index:1;background:#f5f8ff}.score-grid thead th:first-child{z-index:3}.score-grid tr:nth-child(even) td{background:#f8faff}.score-grid small{display:block;font-weight:400;color:#435575}.score-test-name{display:block;max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.score-missing{color:#55617a;font-size:.84rem}.score-entry-value{font-weight:700;white-space:nowrap}.student-refresh{display:flex;justify-content:flex-end;margin:0 0 8px}
 
-.score-averages{display:grid;gap:3px;text-align:left;margin:6px 0 0;padding:6px 7px;background:#fff;border:1px solid #d3deeb;border-radius:6px;font-size:.8rem;white-space:nowrap}.score-averages b{color:#2c436d}.score-test-badge{display:block;font-size:.73rem;font-weight:400;color:#654b34}.member-gender-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:0 0 10px}.member-gender-form label{flex:1 1 150px;margin:0}.member-gender-form button{margin:0}
+.score-averages{display:grid;gap:3px;text-align:left;margin:6px 0 0;padding:6px 7px;background:#fff;border:1px solid #d3deeb;border-radius:6px;font-size:.8rem;white-space:nowrap}.score-averages b{color:#2c436d}.member-gender-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:0 0 10px}.member-gender-form label{flex:1 1 150px;margin:0}.member-gender-form button{margin:0}
 
 .goal-overview{width:100%;min-width:350px}.goal-overview td{min-width:0;padding:6px 9px}.goal-overview th[scope=row],.goal-overview thead th:first-child{min-width:90px}.goal-overview td:nth-child(2){white-space:nowrap}.goal-overview td:last-child{text-align:left;width:100%}.goal-overview-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}.goal-overview-list li{display:flex;align-items:baseline;gap:6px;overflow-wrap:anywhere}.goal-overview-list .badge{flex:none;font-size:.76rem}.goal-overview-list .goal{margin:0;white-space:pre-wrap}.goal-overview .muted{font-size:.85rem}
 </style>
@@ -469,11 +469,12 @@ function scoreAverages(members,records,noticeId) {
   }
   return result;
 }
-function buildTeacherScores(parent,members,notices) {
+function buildTeacherScores(parent,classMembers,notices) {
+  const members = classMembers.filter(member => !isPracticeMember(member));
   const room = section('小テスト結果',parent);
   const tests = notices.filter(hasKanjiTest).sort((a,b) => testResultDate(b).localeCompare(testResultDate(a)));
   if (!members.length || !tests.length) {
-    room.append(el('p',members.length ? '公開中の漢字小テストはありません。' : '生徒を登録すると結果を確認できます。','muted'));
+    room.append(el('p',members.length ? '公開中の漢字小テストはありません。' : '表示対象の生徒がいません。','muted'));
     return () => {};
   }
   const controls = el('div','','score-room-tools');
@@ -498,7 +499,7 @@ function buildTeacherScores(parent,members,notices) {
   const reload = button('結果を更新',() => load(true),'secondary');
   controls.prepend(testLabel);
   controls.append(reload);
-  room.append(controls,summary,el('p','平均は入力済みの得点で計算します。名前に「テスト」を含む生徒は集計外です。性別が未登録の生徒は全体平均に含まれます。','muted'),output);
+  room.append(controls,summary,el('p','平均は入力済みの得点で計算します。名前に「テスト」を含む生徒は一覧と集計から除外しています。性別が未登録の生徒は全体平均に含まれます。','muted'),output);
 
   function draw() {
     if (!loaded) return;
@@ -508,7 +509,6 @@ function buildTeacherScores(parent,members,notices) {
     summary.textContent = '生徒 '+shown.length+' / '+members.length+'人 · テスト '+columns.length+'件';
     output.replaceChildren();
     if (!shown.length) output.append(el('p','該当する生徒がいません。','muted'));
-    const eligibleCount = members.filter(member => !isPracticeMember(member)).length;
     const scroll = el('div','','score-scroll');
     scroll.tabIndex = 0;
     scroll.setAttribute('role','region');
@@ -534,7 +534,7 @@ function buildTeacherScores(parent,members,notices) {
         stats.append(line);
       }
       heading.append(el('strong',dateText(testResultDate(test))),name,
-        el('small','入力済 '+averages.all.count+' / '+eligibleCount+'人'),stats);
+        el('small','入力済 '+averages.all.count+' / '+members.length+'人'),stats);
       header.append(heading);
     }
     const head = el('thead');
@@ -543,7 +543,6 @@ function buildTeacherScores(parent,members,notices) {
     for (const member of shown) {
       const row = el('tr');
       const label = el('th',member.label);
-      if (isPracticeMember(member)) label.append(el('span','集計外','score-test-badge'));
       label.scope = 'row';
       row.append(label);
       for (const test of columns) {
