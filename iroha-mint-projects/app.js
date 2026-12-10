@@ -1,3 +1,4 @@
+import { mountLive } from './live-progress.mjs?v=1';
 import { convertRequest, parseCopiedRequest } from './request-import.js?v=request-copy';
 import { projectStore } from './storage.js?v=prototype-ready';
 import { amountFields, fields, formatYen, paymentStatus, plans, safeUrl, stages, totalRevenue } from './model.js?v=project-status';
@@ -6,6 +7,7 @@ const $ = selector => document.querySelector(selector);
 const form = $('#project-form');
 const editor = $('#editor');
 const list = $('#list');
+const live = mountLive(() => projectStore.list());
 const expandedProjects = new Set();
 const orderKey = 'iroha-mint-projects:manual-order';
 let savedOrder = [];
@@ -228,6 +230,7 @@ function openEditor(project = null) {
   if (state.loading || state.error || editor.open) return;
   state.editing = project;
   form.reset();
+  live.showProject(project?.id);
   formError();
   $('#editor-title').textContent = project ? '案件を編集' : '新規案件';
   $('#delete').hidden = !project;
@@ -278,7 +281,7 @@ form.addEventListener('submit', async event => {
     }
     editor.close();
     render();
-    notify('案件を保存しました');
+    notify(live.saved(saved.id) ? '案件を保存しました' : '案件は保存しましたが共有設定を記録できませんでした');
   } catch (error) {
     formError(error.message);
   } finally {
@@ -296,7 +299,7 @@ $('#delete').addEventListener('click', async () => {
     state.data = state.data.filter(item => item.id !== project.id);
     editor.close();
     render();
-    notify('案件を削除しました');
+    notify(live.deleted(project.id) ? '案件を削除しました' : '案件は削除しましたが共有設定を記録できませんでした');
   } catch (error) {
     formError(error.message);
   } finally {
@@ -553,3 +556,4 @@ $('#order-save').addEventListener('click', () => {
 });
 
 load();
+
