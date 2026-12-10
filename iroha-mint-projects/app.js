@@ -1,4 +1,4 @@
-import { mountProgressSync } from './progress-sync.js?v=2';
+import { mountProgressSync } from './progress-sync.js?v=bulk-fictional';
 import { convertRequest, parseCopiedRequest } from './request-import.js?v=request-copy';
 import { projectStore } from './storage.js?v=prototype-ready';
 import { amountFields, fields, formatYen, paymentStatus, plans, safeUrl, stages, totalRevenue } from './model.js?v=project-status';
@@ -558,5 +558,6 @@ $('#order-save').addEventListener('click', () => {
 });
 
 load();
+
 
 
