@@ -80,6 +80,8 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .goal-item-editor{margin:8px 0}
 
 .score-room-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:8px 0}.score-room-tools label{flex:1 1 180px;margin:0}.score-room-tools button{margin:0}.score-room-status{font-size:.9rem;margin:8px 0}.score-scroll{overflow:auto;max-height:65vh;border:1px solid #d3deeb;border-radius:9px}.score-grid{border-collapse:separate;border-spacing:0;min-width:100%;width:max-content;font-variant-numeric:tabular-nums}.score-grid th,.score-grid td{border-bottom:1px solid #dce4f0;border-right:1px solid #e4eaf3;padding:8px 10px;text-align:center}.score-grid td{min-width:115px}.score-grid thead th{position:sticky;top:0;z-index:2;background:#edf3ff}.score-grid th[scope=row],.score-grid thead th:first-child{position:sticky;left:0;text-align:left;min-width:120px;max-width:165px;white-space:normal;overflow-wrap:anywhere}.score-grid th[scope=row]{z-index:1;background:#f5f8ff}.score-grid thead th:first-child{z-index:3}.score-grid tr:nth-child(even) td{background:#f8faff}.score-grid small{display:block;font-weight:400;color:#435575}.score-test-name{display:block;max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.score-missing{color:#55617a;font-size:.84rem}.score-entry-value{font-weight:700;white-space:nowrap}.student-refresh{display:flex;justify-content:flex-end;margin:0 0 8px}
+
+.score-averages{display:grid;gap:3px;text-align:left;margin:6px 0 0;padding:6px 7px;background:#fff;border:1px solid #d3deeb;border-radius:6px;font-size:.8rem;white-space:nowrap}.score-averages b{color:#2c436d}.score-test-badge{display:block;font-size:.73rem;font-weight:400;color:#654b34}.member-gender-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:0 0 10px}.member-gender-form label{flex:1 1 150px;margin:0}.member-gender-form button{margin:0}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -377,7 +379,7 @@ async function teacherPage() {
   actions.append(renameButton,deleteButton);
   controls.append(actions,renamePanel);
   const [members,notices] = await Promise.all([
-    checked(db.from('kokugo_members').select('*').eq('class_id',current.id).order('label')),
+    checked(db.from('kokugo_members').select('*,kokugo_member_genders(gender)').eq('class_id',current.id).order('label')),
     checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name,homework_pdf_index,kanji_pdf_index').eq('class_id',current.id).order('lesson',{ascending:false}))
   ]);
   const tabs = el('nav','','teacher-tabs');
@@ -440,6 +442,25 @@ async function teacherPage() {
   }
   if (!published.length) history.append(el('p','公開中のお知らせはありません。','muted'));
 }
+function isPracticeMember(member) {
+  return member.label.normalize('NFKC').includes('テスト');
+}
+function scoreAverages(members,records,noticeId) {
+  const result = {all:{sum:0,count:0},male:{sum:0,count:0},female:{sum:0,count:0}};
+  for (const member of members) {
+    if (isPracticeMember(member)) continue;
+    const record = records.get(member.id+':'+noticeId);
+    if (!record || typeof record.score !== 'number') continue;
+    result.all.sum += record.score;
+    result.all.count++;
+    const gender = member.kokugo_member_genders?.gender;
+    if (gender === 'male' || gender === 'female') {
+      result[gender].sum += record.score;
+      result[gender].count++;
+    }
+  }
+  return result;
+}
 function buildTeacherScores(parent,members,notices) {
   const room = section('小テスト結果',parent);
   const tests = notices.filter(hasKanjiTest).sort((a,b) => testResultDate(b).localeCompare(testResultDate(a)));
@@ -469,7 +490,7 @@ function buildTeacherScores(parent,members,notices) {
   const reload = button('結果を更新',() => load(true),'secondary');
   controls.prepend(testLabel);
   controls.append(reload);
-  room.append(controls,summary,output);
+  room.append(controls,summary,el('p','平均は入力済みの得点で計算します。名前に「テスト」を含む生徒は集計外です。性別が未登録の生徒は全体平均に含まれます。','muted'),output);
 
   function draw() {
     if (!loaded) return;
@@ -478,10 +499,8 @@ function buildTeacherScores(parent,members,notices) {
     const columns = picker.value ? tests.filter(test => test.id === picker.value) : tests;
     summary.textContent = '生徒 '+shown.length+' / '+members.length+'人 · テスト '+columns.length+'件';
     output.replaceChildren();
-    if (!shown.length) {
-      output.append(el('p','該当する生徒がいません。','muted'));
-      return;
-    }
+    if (!shown.length) output.append(el('p','該当する生徒がいません。','muted'));
+    const eligibleCount = members.filter(member => !isPracticeMember(member)).length;
     const scroll = el('div','','score-scroll');
     scroll.tabIndex = 0;
     scroll.setAttribute('role','region');
@@ -497,8 +516,17 @@ function buildTeacherScores(parent,members,notices) {
       const title = testResultLabel(test) || '漢字小テスト';
       const name = el('span',title,'score-test-name');
       name.title = title;
-      const count = shown.filter(member => records.has(member.id+':'+test.id)).length;
-      heading.append(el('strong',dateText(testResultDate(test))),name,el('small','入力済 '+count+' / '+shown.length+'人'));
+      const averages = scoreAverages(members,records,test.id);
+      const stats = el('div','','score-averages');
+      for (const [key,label] of [['all','全体平均'],['male','男子平均'],['female','女子平均']]) {
+        const {sum,count} = averages[key];
+        const line = el('div',label+' ');
+        const points = count ? (sum/count).toFixed(1)+'点' : '—';
+        line.append(el('b',points),document.createTextNode('（'+count+'人）'));
+        stats.append(line);
+      }
+      heading.append(el('strong',dateText(testResultDate(test))),name,
+        el('small','入力済 '+averages.all.count+' / '+eligibleCount+'人'),stats);
       header.append(heading);
     }
     const head = el('thead');
@@ -507,6 +535,7 @@ function buildTeacherScores(parent,members,notices) {
     for (const member of shown) {
       const row = el('tr');
       const label = el('th',member.label);
+      if (isPracticeMember(member)) label.append(el('span','集計外','score-test-badge'));
       label.scope = 'row';
       row.append(label);
       for (const test of columns) {
@@ -522,7 +551,8 @@ function buildTeacherScores(parent,members,notices) {
   }
 
   async function load(force = false) {
-    if (loading || (loaded && !force)) return;
+    if (loading) return;
+    if (loaded && !force) return draw();
     loading = true;
     reload.disabled = true;
     summary.textContent = '小テスト結果を読み込み中…';
@@ -860,7 +890,7 @@ function drawMembers(roster,members,classId,latestHomework) {
   const list = el('div','','roster-list');
   body.append(list);
   const sorted = [...members].sort((a,b) => {
-    const testLast = Number(a.label.trim() === 'テスト') - Number(b.label.trim() === 'テスト');
+    const testLast = Number(isPracticeMember(a)) - Number(isPracticeMember(b));
     return testLast || a.label.localeCompare(b.label,'ja',{numeric:true});
   });
   function drawList() {
@@ -898,6 +928,24 @@ function memberCard(member,latestHomework) {
   badges.append(homeworkBadge,dailyBadge,goalBadge);
   summary.append(el('span',member.label,'member-name'),badges);
   const content = el('div','','member-content');
+  const genderEditor = form(content,'性別を保存',async values => {
+    const gender = values.gender || null;
+    await checked(db.from('kokugo_member_genders').upsert({member_id:member.id,gender}));
+    member.kokugo_member_genders = {gender};
+    return gender ? '性別を保存しました。' : '性別を未登録にしました。';
+  });
+  genderEditor.node.classList.add('member-gender-form');
+  const genderLabel = el('label','性別');
+  const genderPicker = el('select');
+  genderPicker.name = 'gender';
+  for (const [value,label] of [['','未登録'],['male','男子'],['female','女子']]) {
+    const option = el('option',label);
+    option.value = value;
+    option.selected = (member.kokugo_member_genders?.gender || '') === value;
+    genderPicker.append(option);
+  }
+  genderLabel.append(genderPicker);
+  genderEditor.node.append(genderLabel,genderEditor.save);
   const goalsPanel = el('div','','goal-teacher');
   const goalList = el('ul','','goal-list');
   const update = button('目標の表示を更新',() => loadGoals(),'secondary');
