@@ -1,3 +1,4 @@
+import { progressDevice } from './progress-device.mjs?v=1';
 import { stages, plans } from './model.js?v=project-status';
 
 const HEADER = ['案件の呼び名','制作段階','公開予定日','次にやること','制作プラン','見積額（円）','確定額（円）','入金額（円）','未入金額（円）'];
@@ -41,22 +42,27 @@ export function mountProgressSync(listProjects) {
   const $ = id => document.getElementById(id);
   const dialog = $('sync-dialog'), input = $('sync-client'), status = $('sync-status'), link = $('sync-sheet');
   const opt = $('sync-opt'), task = $('sync-task'), open = $('sync-open');
+  const endpoint = $('sync-server'), pairButton = $('sync-pair'), serverKey = $('sync-public-key');
+  let device;
+  const getDevice = () => device ??= progressDevice();
   for (const [key,label] of Object.entries(TASKS)) task.add(new Option(label || '共有しない',key));
   let token = '', expires = 0, gis;
   let tail = Promise.resolve();
-  const read = () => { const x = JSON.parse(localStorage.getItem(KEY) || '{}'); return {file: x.file || '', client: x.client || '', entries: x.entries || {}}; };
+  const read = () => { const x = JSON.parse(localStorage.getItem(KEY) || '{}'); return {file: x.file || '', client: x.client || '', entries: x.entries || {}, server: x.server || ''}; };
   const save = v => localStorage.setItem(KEY,JSON.stringify(v));
   function say(message) {
     status.textContent = message;
     try {
       const indicator = $('sync-indicator');
-      indicator.hidden = !read().file;
+      indicator.hidden = !read().file && !read().server;
       indicator.textContent = message;
-      if (read().file) open.textContent = token && Date.now() < expires ? '進捗共有' : '進捗共有（要再接続）';
+      if (read().server) open.textContent = '進捗共有';
+      else if (read().file) open.textContent = token && Date.now() < expires ? '進捗共有' : '進捗共有（要再接続）';
     } catch { /* Keep local editing independent from sync preferences. */ }
   }
   function configureView(c) {
     input.value = c.client;
+    endpoint.value = c.server;
     input.readOnly = Boolean(c.file);
     link.hidden = !FILE_ID.test(c.file);
     if (!link.hidden) link.href = 'https://docs.google.com/spreadsheets/d/' + c.file + '/edit';
@@ -72,14 +78,15 @@ export function mountProgressSync(listProjects) {
   function run() {
     const work = async () => {
       const c = read();
-      if (!FILE_ID.test(c.file)) return;
-      if (!token || Date.now() >= expires) {
+      if (!c.server && !FILE_ID.test(c.file)) return;
+      if (!c.server && (!token || Date.now() >= expires)) {
         say('案件は端末に保存済みです。Googleに再接続すると、最新の内容を同期します。');
         return;
       }
       try {
         const rows = rowsFor(await listProjects(), read().entries);
-        await api('/'+c.file+':batchUpdate',writeRequest(rows));
+        if (c.server) await getDevice().submit(c.server,rows);
+        else await api('/'+c.file+':batchUpdate',writeRequest(rows));
         say((rows.length-1)+'件の共有情報を同期しました。');
       } catch(error) { say(error.message+' 端末の案件データは変更されていません。'); }
     };
@@ -100,11 +107,32 @@ export function mountProgressSync(listProjects) {
     try {
       configureView(read());
       dialog.showModal();
-      // Preload only when the owner opens the optional connection settings.
-      void identity().catch(error=>say(error.message));
+
     } catch { say('接続設定を読み込めません。'); dialog.showModal(); }
   });
   $('sync-close').addEventListener('click', ()=>dialog.close());
+  pairButton.addEventListener('click', async () => {
+    pairButton.disabled=true;
+    try {
+      const url = new URL(endpoint.value.trim());
+      if (url.protocol!=='https:' || url.username || url.password || url.search || url.hash) throw Error('HTTPSの同期先を確認してください。');
+      const publicJwk=await getDevice().pair();
+      serverKey.hidden=false;
+      serverKey.value=JSON.stringify(publicJwk);
+      say('初回だけ、表示した公開情報を同期先の管理者に登録します。秘密鍵はこの端末から出ません。');
+    } catch(error) { say(error.message); } finally { pairButton.disabled=false; }
+  });
+  $('sync-server-apply').addEventListener('click', async () => {
+    try {
+      const url=new URL(endpoint.value.trim());
+      if (url.protocol!=='https:' || url.username || url.password || url.search || url.hash) throw Error('HTTPSの同期先を確認してください。');
+      const c=read();
+      c.server=url.href;
+      save(c);
+      await run();
+    } catch(error) { say(error.message); }
+  });
+
   $('sync-connect').addEventListener('click', async () => {
     const button = $('sync-connect');
     const client = input.value.trim();
@@ -137,7 +165,7 @@ export function mountProgressSync(listProjects) {
       await run();
     } catch(error) { say(error.message); } finally { button.disabled=false; }
   });
-  try { if (read().file) say('Googleに再接続すると最新の案件を同期します。'); } catch { /* Optional sync is unavailable. */ }
+  try { if (read().server) void run(); else if (read().file) say('Googleに再接続すると最新の案件を同期します。'); } catch { /* Optional sync is unavailable. */ }
   return {
     showProject(id) {
       try {
@@ -162,3 +190,4 @@ export function mountProgressSync(listProjects) {
     }
   };
 }
+
