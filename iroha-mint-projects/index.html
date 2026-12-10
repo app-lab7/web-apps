@@ -9,7 +9,7 @@
   <meta name="color-scheme" content="light">
   <title>制作案件 | イロハミント</title>
   <link rel="stylesheet" href="./style.css?v=customer-order">
-  <script type="module" src="./app.js?v=customer-order"></script>
+  <script type="module" src="./app.js?v=live-progress-v1"></script>
 </head>
 <body>
   <header class="top">
@@ -18,7 +18,7 @@
         <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M6 17c0-5 2.8-8.2 9-9.4M9 18c5 .5 8.7-2.7 9-11-6-.7-12 2.2-12 7.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
         <span><strong>イロハミント</strong><small>制作管理</small></span>
       </a>
-      <div class="header-actions"><button id="backup" class="button secondary" type="button">バックアップ</button><button id="export" class="button secondary icon-button" type="button" disabled><span aria-hidden="true">↓</span> CSV出力</button></div>
+      <div class="header-actions"><button id="sync-open" class="button secondary" type="button">進捗共有</button><button id="backup" class="button secondary" type="button">バックアップ</button><button id="export" class="button secondary icon-button" type="button" disabled><span aria-hidden="true">↓</span> CSV出力</button></div>
     </div>
   </header>
   <main class="wrap">
@@ -65,6 +65,8 @@
           <label>制作段階<select name="stage" required></select></label>
           <label>制作プラン<select name="plan"></select></label>
           <label class="prototype-check wide"><input name="prototypeReady" type="checkbox"> 試作済み</label>
+          <label class="prototype-check wide"><input id="sync-opt" type="checkbox" disabled> この案件の進捗・プラン・金額を共有する</label>
+          <label class="wide">共有用の次の作業<select id="sync-task" disabled></select></label>
           <label>公開予定日<input name="deadline" type="date" max="9999-12-31"></label>
           <label>次にやること<input name="next" maxlength="200" placeholder="例　トップページの初稿を送る"></label>
         </div></fieldset>
@@ -86,6 +88,26 @@
       </div>
       <footer class="dialog-foot"><button id="delete" type="button" class="button danger" hidden>削除</button><div><button type="button" class="button secondary" data-close>キャンセル</button><button id="save" type="submit" class="button primary">保存する</button></div></footer>
     </form>
+  </dialog>
+  <p id="sync-visible-status" aria-live="polite"></p>
+  <dialog id="sync-dialog" aria-labelledby="sync-title">
+    <div class="dialog-head"><h2 id="sync-title">進捗共有</h2><button id="sync-close" class="close" type="button" aria-label="閉じる">×</button></div>
+    <div class="backup-body">
+      <p>登録したこの端末から、選んだ案件だけを共有できます。本名・案件名・確認用URL・メモは送信しません。</p>
+      <div class="backup-actions"><button id="device-generate" class="button secondary" type="button">端末登録コードを表示</button><button id="device-copy" class="button secondary" hidden type="button">コードをコピー</button></div>
+      <textarea id="device-public-code" readonly hidden aria-label="端末登録コード"></textarea>
+      <div class="backup-actions"><button id="device-confirm" class="button secondary" type="button">端末登録を確認</button><button id="bulk-open" class="button primary" type="button">既存案件を一括共有</button></div>
+      <p id="sync-status" role="status">未接続</p>
+    </div>
+  </dialog>
+  <dialog id="bulk-dialog" aria-labelledby="bulk-title">
+    <div class="dialog-head"><h2 id="bulk-title">既存案件を一括共有</h2><button id="bulk-close" type="button" class="close" aria-label="閉じる">×</button></div>
+    <div class="backup-body">
+      <p>案件名は確認のため端末内だけに表示します。最初の一括共有で、CSVから準備した控えを選んだ案件の最新情報に置き換えます。元の案件は消しません。</p>
+      <div class="backup-actions"><button id="bulk-all" type="button" class="button secondary">すべて選択</button><button id="bulk-none" type="button" class="button secondary">すべて解除</button></div>
+      <div id="bulk-candidates" style="max-height:40vh;overflow:auto" aria-label="未共有の案件"></div>
+      <p id="bulk-status" role="status"></p><button id="bulk-send" class="button primary" type="button" disabled>選んだ案件を一括共有</button>
+    </div>
   </dialog>
   <dialog id="backup-dialog" aria-labelledby="backup-title">
     <div class="dialog-head"><h2 id="backup-title">バックアップ</h2><button id="backup-close" class="close" type="button" aria-label="閉じる">×</button></div>
@@ -131,3 +153,4 @@
   </template>
 </body>
 </html>
+
