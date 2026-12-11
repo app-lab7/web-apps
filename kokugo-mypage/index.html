@@ -699,6 +699,58 @@ function lessonParts(value) {
   });
   return Object.fromEntries(format.formatToParts(date).map(part => [part.type,part.value]));
 }
+const gradeThreeLessonSchedule = [
+  ["2026-12-09","20:30","22:00",1.5],
+  ["2026-12-16","20:30","22:00",1.5],
+  ["2026-12-23","20:30","22:00",1.5],
+  ["2026-12-24","10:30","12:40",2],
+  ["2026-12-26","15:30","17:00",1.5],
+  ["2026-12-29","10:30","12:40",2],
+  ["2027-01-05","10:30","12:40",2],
+  ["2027-01-06","10:30","12:40",2],
+  ["2027-01-06","20:30","22:00",1.5],
+  ["2027-01-13","20:30","22:00",1.5],
+  ["2027-01-16","15:30","17:00",1.5],
+  ["2027-01-27","20:30","22:00",1.5]
+];
+function addLessonSchedulePicker(container,title,field,now = Date.now()) {
+  const gradeThree = /中(?:学(?:校)?)?\s*[3３三](?![0-9０-９])/.test(title);
+  if (!gradeThree) return;
+  const wrapper = el('label','中3国語の予定から選ぶ');
+  const select = el('select');
+  const placeholder = el('option','授業を選択');
+  placeholder.value = '';
+  select.append(placeholder);
+  const upcoming = el('optgroup');
+  upcoming.label = 'これからの授業';
+  const past = el('optgroup');
+  past.label = '終了した授業';
+  past.disabled = true;
+  const available = new Set();
+  for (const [day,start,end,units] of gradeThreeLessonSchedule) {
+    const value = day+'T'+start;
+    const option = el('option',Number(day.slice(5,7))+'月'+Number(day.slice(8))+'日 '+start+'〜'+end+'（'+units+'コマ）');
+    option.value = value;
+    if (Date.parse(value+'+09:00') > now) {
+      upcoming.append(option);
+      available.add(value);
+    } else {
+      past.append(option);
+    }
+  }
+  if (upcoming.children.length) select.append(upcoming);
+  else placeholder.textContent = 'これからの予定はありません';
+  if (past.children.length) select.append(past);
+  select.value = available.has(field.value) ? field.value : '';
+  select.addEventListener('change',() => {
+    if (available.has(select.value)) field.value = select.value;
+  });
+  field.addEventListener('input',() => {
+    select.value = available.has(field.value) ? field.value : '';
+  });
+  wrapper.append(select);
+  container.prepend(wrapper);
+}
 function drawNextLessonEditor(current,parent) {
   const previous = current.next_lesson_at ? lessonParts(current.next_lesson_at) : null;
   const planned = previous && Date.parse(current.next_lesson_at) > Date.now();
@@ -720,9 +772,10 @@ function drawNextLessonEditor(current,parent) {
   }
   const dates = el('div','','notice-schedule-fields');
   node.append(dates);
-  input(dates,'授業日時','nextStart',{type:'datetime-local',required:true,
+  const startField = input(dates,'授業日時','nextStart',{type:'datetime-local',required:true,
     value:previous ? previous.year+'-'+previous.month+'-'+previous.day+'T'+previous.hour+':'+previous.minute : ''
   });
+  addLessonSchedulePicker(dates,current.title,startField);
   const actions = el('div','','notice-editor-actions');
   actions.append(save);
   if (previous) actions.append(button('表示を取り下げる',async () => {
