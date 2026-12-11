@@ -226,12 +226,20 @@ input[type=checkbox]{accent-color:var(--blue)}
 .score-stat-sub{font-size:.78rem;color:#435575}
 .score-stat-note{margin:6px 0 0;font-size:.8rem}
 @media(max-width:360px){#exam-countdown .countdown-grid{grid-template-columns:1fr}}
-.study-points{background:#fff8e6;border:1px solid #ecd9a4;border-radius:12px;padding:13px 15px;margin:0 0 14px;color:#4a3a10}
-.study-points-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:1rem}
-.study-points-empty{margin:0;white-space:pre-line;color:#7a6a3c;font-size:.95rem}
-.study-points-stamp{margin:9px 0 0;text-align:right;font-size:.8rem;color:#7a6a3c}
+.study-points{background:#fff8e6;border:1px solid #ecd9a4;border-radius:12px;padding:6px 14px;margin:0 0 14px;color:#4a3a10}
+.sp-item{border-bottom:1px solid #ecd9a4}.sp-item:last-of-type{border-bottom:0}
+.sp-item summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:48px;padding:8px 0;font-weight:750;font-size:1rem;line-height:1.4}
+.sp-item summary::-webkit-details-marker{display:none}
+.sp-item summary::before{content:'';flex:none;width:8px;height:8px;border-right:2.5px solid #8a6d1d;border-bottom:2.5px solid #8a6d1d;transform:rotate(-45deg);transition:transform .15s}
+.sp-item[open] summary::before{transform:rotate(45deg)}
+.study-points-text{margin:0 0 12px;padding-left:16px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:1rem;font-weight:400}
+.study-points-empty{margin:8px 0;white-space:pre-line;color:#7a6a3c;font-size:.95rem}
+.study-points-stamp{margin:2px 0 6px;text-align:right;font-size:.8rem;color:#7a6a3c}
 .study-points-help{margin:0 0 10px;white-space:pre-line;font-size:.92rem;color:var(--muted,#5b5870)}
-.teacher-page textarea[name=points]{min-height:11em}
+.sp-row{border:1px solid var(--line,#ddd);border-radius:10px;padding:10px;margin:0 0 10px;background:#fff}
+.sp-row-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.sp-tools{display:flex;gap:6px}.sp-tools button{width:auto;min-width:44px;min-height:40px;padding:4px 10px;margin:0}
+.sp-add{width:100%;margin:0 0 12px}
 </style>
 <header class="app-header"><div class="header-inner">
 <svg id="brand" class="app-brand" viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"></svg>
@@ -1036,19 +1044,64 @@ async function drawNextLessonEditor(current,parent) {
   node.append(actions);
 }
 function drawStudyPointsEditor(current,parent) {
-  const filled = Boolean(current.study_points);
-  const editor = teacherFold(parent,'勉強ポイント'+(filled ? '　［公開中］' : '　［未記入］'),true).body;
-  editor.append(el('p','生徒画面の「お知らせ」の下に\n表示されます。\n重要事項やアドバイスを\n書いてください。\n空にして保存すると\n非表示になります。','study-points-help'));
-  const {node,save} = form(editor,'勉強ポイントを保存',async values => {
-    const text = values.points.trim();
-    const saved = await checked(db.rpc('kokugo_save_study_points',{p_class:current.id,p_text:text}));
-    if (!saved) alertUser('勉強ポイントを保存できませんでした。3000文字以内かご確認ください。');
+  const saved = Array.isArray(current.study_point_items) ? current.study_point_items : [];
+  const editor = teacherFold(parent,'勉強ポイント'+(saved.length ? '　［'+saved.length+'件 公開中］' : '　［未記入］'),true).body;
+  editor.append(el('p','生徒画面の「お知らせ」の下に、\nタイトルを押すと開く形で\n表示されます。\n空のポイントは保存されません。','study-points-help'));
+  const {node,save} = form(editor,'勉強ポイントを保存',async () => {
+    const items = [];
+    for (const row of rows.children) {
+      const title = row.querySelector('input').value.trim();
+      const body = row.querySelector('textarea').value.trim();
+      if (!title && !body) continue;
+      if (!title) alertUser('タイトルが空のポイントがあります。タイトルを入力してください。');
+      items.push({title,body});
+    }
+    const ok = await checked(db.rpc('kokugo_save_study_point_items',{p_class:current.id,p_items:items}));
+    if (!ok) alertUser('勉強ポイントを保存できませんでした。ポイントは20件まで、タイトルは60文字まで、本文は2000文字までです。');
     await render();
-    return text ? '勉強ポイントを公開しました。' : '勉強ポイントを空にしました。生徒画面には表示されません。';
+    return items.length ? '勉強ポイントを公開しました。' : '勉強ポイントを空にしました。生徒画面には表示されません。';
   });
-  const field = input(node,'勉強ポイント','points',{multiline:true,max:3000,value:current.study_points || ''});
-  field.rows = 8;
-  field.placeholder = '例：\n・漢字は毎日5分ずつ復習する\n・記述問題は理由を書く';
+  const rows = el('div','','sp-rows');
+  const addButton = el('button','＋ ポイントを追加','secondary sp-add');
+  addButton.type = 'button';
+  function renumber() {
+    [...rows.children].forEach((row,index) => {
+      row.querySelector('.sp-no').textContent = 'ポイント '+(index+1);
+      row.querySelector('.sp-up').disabled = index === 0;
+      row.querySelector('.sp-down').disabled = index === rows.children.length-1;
+    });
+    addButton.disabled = rows.children.length >= 20;
+  }
+  function addRow(item = {title:'',body:''}) {
+    const row = el('div','','sp-row');
+    const head = el('div','','sp-row-head');
+    const tools = el('div','','sp-tools');
+    const mk = (label,cls,onclick) => {
+      const b = el('button',label,'secondary '+cls);
+      b.type = 'button';
+      b.onclick = onclick;
+      return b;
+    };
+    tools.append(
+      mk('↑','sp-up',() => { if (row.previousElementSibling) rows.insertBefore(row,row.previousElementSibling); renumber(); }),
+      mk('↓','sp-down',() => { if (row.nextElementSibling) rows.insertBefore(row.nextElementSibling,row); renumber(); }),
+      mk('削除','sp-del',() => {
+        const filled = row.querySelector('input').value.trim() || row.querySelector('textarea').value.trim();
+        if (filled && !window.confirm('このポイントを削除しますか？\n保存するまで生徒画面には反映されません。')) return;
+        row.remove(); renumber();
+      })
+    );
+    head.append(el('strong','','sp-no'),tools);
+    const {title,body} = {title:input(row,'タイトル','spTitle',{max:60,value:item.title}),body:input(row,'本文','spBody',{multiline:true,max:2000,value:item.body})};
+    title.placeholder = '例：記述問題のコツ';
+    body.rows = 5;
+    row.prepend(head);
+    rows.append(row);
+    renumber();
+  }
+  saved.forEach(addRow);
+  addButton.onclick = () => { addRow(); rows.lastElementChild.querySelector('input').focus(); };
+  node.append(rows,addButton);
   const actions = el('div','','notice-editor-actions');
   actions.append(save);
   node.append(actions);
@@ -1109,20 +1162,24 @@ function mountLessonNotice(parent,fallbackStart) {
 function mountStudyPoints(parent) {
   const heading = el('h2','勉強ポイント');
   const card = el('section','','study-points');
-  const body = el('p','','study-points-text');
+  const list = el('div','','sp-list');
   const placeholder = el('p','まだ勉強ポイントは\n登録されていません。','study-points-empty');
   const stamp = el('p','','study-points-stamp');
-  card.append(body,placeholder,stamp);
+  card.append(list,placeholder,stamp);
   heading.hidden = card.hidden = true;
   parent.append(heading,card);
   (async () => {
     try {
       const data = await checked(db.rpc('kokugo_read_study_points',{p_member:studentPageKey}));
       if (!data || !card.isConnected) return;
-      body.textContent = data.text || '';
-      body.hidden = !data.text;
-      placeholder.hidden = Boolean(data.text);
-      stamp.hidden = !data.text || !data.updated_at;
+      const items = Array.isArray(data.items) ? data.items : [];
+      for (const item of items) {
+        const fold = el('details','','sp-item');
+        fold.append(el('summary',item.title || ''),el('p',item.body || '','study-points-text'));
+        list.append(fold);
+      }
+      placeholder.hidden = items.length>0;
+      stamp.hidden = !items.length || !data.updated_at;
       if (!stamp.hidden) {
         stamp.textContent = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric'}).format(new Date(data.updated_at))+' 更新';
       }
