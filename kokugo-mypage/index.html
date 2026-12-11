@@ -93,7 +93,7 @@ body{color:var(--ink);background:var(--bg)}
 .app-header .header-inner{max-width:780px;display:flex;align-items:center;gap:10px;min-height:64px;padding:10px 14px}
 .app-header h1{font-size:clamp(18px,5vw,25px);line-height:1.25;margin:0}
 .app-header #audience{font-size:.72rem;color:#536278;line-height:1.35}
-.app-brand{width:38px;height:38px;border-radius:9px;flex:none}
+.app-brand{width:34px;height:34px;flex:none;fill:none;stroke:var(--blue);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.teacher-page .app-brand{stroke:var(--wine)}
 .app-brand-copy{flex:1;min-width:0}
 .app-header .header-tools{margin:0;flex:none}
 .app-header .student-refresh{margin:0}
@@ -185,7 +185,7 @@ input[type=search],.teacher-page input.student-search{min-height:44px}
 @media(max-width:350px){.member-card>summary{padding-right:18px}.member-progress .badge{font-size:.58rem}}
 </style>
 <header class="app-header"><div class="header-inner">
-<img class="app-brand" src="./classroom-icon-180.png" alt="" width="38" height="38">
+<svg id="brand" class="app-brand" viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
 <div class="app-brand-copy"><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">国語マイページ</h1></div>
 <div class="header-tools"><button class="secondary" id="reload" hidden>更新</button><div id="student-refresh" class="student-refresh" hidden></div></div>
 </div></header>
@@ -227,6 +227,7 @@ let refreshRosterProgress;
 if (teacher) {
   document.body.classList.add('teacher-page');
   get('audience').textContent = '国語集団授業';
+  get('brand').innerHTML = '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>';
 }
 get('title').textContent = teacher ? '先生用画面' : '国語マイページ';
 
