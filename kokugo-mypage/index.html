@@ -85,6 +85,7 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .score-averages{display:grid;gap:3px;text-align:left;margin:6px 0 0;padding:6px 7px;background:#fff;border:1px solid #d3deeb;border-radius:6px;font-size:.8rem;white-space:nowrap}.score-averages b{color:#2c436d}.member-gender-form{display:flex;align-items:end;gap:8px;flex-wrap:wrap;margin:0 0 10px}.member-gender-form label{flex:1 1 150px;margin:0}.member-gender-form button{margin:0}
 
 .goal-overview{width:100%;min-width:350px}.goal-overview td{min-width:0;padding:6px 9px}.goal-overview th[scope=row],.goal-overview thead th:first-child{min-width:90px}.goal-overview td:nth-child(2){white-space:nowrap}.goal-overview td:last-child{text-align:left;width:100%}.goal-overview-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}.goal-overview-list li{display:flex;align-items:baseline;gap:6px;overflow-wrap:anywhere}.goal-overview-list .badge{flex:none;font-size:.76rem}.goal-overview-list .goal{margin:0;white-space:pre-wrap}.goal-overview .muted{font-size:.85rem}
+.lesson-notice-text{margin:7px 0 0;padding-top:7px;border-top:1px solid #cedbf0;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:500}
 </style>
 <header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
 <main>
@@ -305,7 +306,7 @@ async function render() {
   await teacherPage();
 }
 async function teacherPage() {
-  const classes = await checked(db.from('kokugo_classes').select('id,title,next_lesson_at').order('title'));
+  const classes = await checked(db.from('kokugo_classes').select('id,title,next_lesson_at,lesson_auto,lesson_messages').order('title'));
   const setup = teacherFold(app,classes.length ? '新しいクラスを作成' : 'クラスを作成',!classes.length);
   const {node,save} = form(setup.body,'クラスを作成',async values => {
     const name = values.title.trim();
@@ -434,7 +435,7 @@ async function teacherPage() {
   }
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
-  drawNextLessonEditor(current,noticesView);
+  await drawNextLessonEditor(current,noticesView);
   drawTeacherNoticeRoom(current,noticesView,notices,'kanji');
   drawTeacherNoticeRoom(current,homeworkView,notices,'homework');
 }
@@ -710,102 +711,154 @@ function lessonParts(value) {
   });
   return Object.fromEntries(format.formatToParts(date).map(part => [part.type,part.value]));
 }
-const gradeThreeLessonSchedule = [
-  ["2026-12-09","20:30","22:00",1.5],
-  ["2026-12-16","20:30","22:00",1.5],
-  ["2026-12-23","20:30","22:00",1.5],
-  ["2026-12-24","10:30","12:40",2],
-  ["2026-12-26","15:30","17:00",1.5],
-  ["2026-12-29","10:30","12:40",2],
-  ["2027-01-05","10:30","12:40",2],
-  ["2027-01-06","10:30","12:40",2],
-  ["2027-01-06","20:30","22:00",1.5],
-  ["2027-01-13","20:30","22:00",1.5],
-  ["2027-01-16","15:30","17:00",1.5],
-  ["2027-01-27","20:30","22:00",1.5]
-];
-function addLessonSchedulePicker(container,title,field,now = Date.now()) {
-  const gradeThree = /中(?:学(?:校)?)?\s*[3３三](?![0-9０-９])/.test(title);
-  if (!gradeThree) return;
-  const wrapper = el('label','中3国語の予定から選ぶ');
-  const select = el('select');
-  const placeholder = el('option','授業を選択');
-  placeholder.value = '';
-  select.append(placeholder);
-  const upcoming = el('optgroup');
-  upcoming.label = 'これからの授業';
-  const past = el('optgroup');
-  past.label = '終了した授業';
-  past.disabled = true;
-  const available = new Set();
-  for (const [day,start,end,units] of gradeThreeLessonSchedule) {
-    const value = day+'T'+start;
-    const option = el('option',Number(day.slice(5,7))+'月'+Number(day.slice(8))+'日 '+start+'〜'+end+'（'+units+'コマ）');
-    option.value = value;
-    if (Date.parse(value+'+09:00') > now) {
-      upcoming.append(option);
-      available.add(value);
-    } else {
-      past.append(option);
-    }
-  }
-  if (upcoming.children.length) select.append(upcoming);
-  else placeholder.textContent = 'これからの予定はありません';
-  if (past.children.length) select.append(past);
-  select.value = available.has(field.value) ? field.value : '';
-  select.addEventListener('change',() => {
-    if (available.has(select.value)) field.value = select.value;
-  });
-  field.addEventListener('input',() => {
-    select.value = available.has(field.value) ? field.value : '';
-  });
-  wrapper.append(select);
-  container.prepend(wrapper);
+function lessonLocalValue(value) {
+  if (!value) return '';
+  const {year,month,day,hour,minute} = lessonParts(value);
+  return year+'-'+month+'-'+day+'T'+hour+':'+minute;
 }
-function drawNextLessonEditor(current,parent) {
-  const previous = current.next_lesson_at ? lessonParts(current.next_lesson_at) : null;
-  const planned = previous && Date.parse(current.next_lesson_at) > Date.now();
-  const label = planned ? '次回授業　'+Number(previous.month)+'月'+Number(previous.day)+'日 '+previous.hour+':'+previous.minute : '次回授業の日時';
+function lessonLabel(start,end) {
+  const {month,day,hour,minute} = lessonParts(start);
+  const date = Number(month)+'月'+Number(day)+'日 '+hour+':'+minute;
+  if (!end) return date;
+  const finish = lessonParts(end);
+  return date+'〜'+finish.hour+':'+finish.minute;
+}
+async function drawNextLessonEditor(current,parent) {
+  const gradeThree = /中(?:学(?:校)?)?\s*[3３三](?![0-9０-９])/.test(current.title);
+  let schedule = [];
+  let timetableAvailable = gradeThree;
+  if (gradeThree) {
+    try {
+      schedule = await checked(db.from('kokugo_grade_three_lessons')
+        .select('starts_at,ends_at,units').order('starts_at'));
+    } catch { timetableAvailable = false; }
+  }
+  if (!parent.isConnected) return;
+  const upcoming = schedule.filter(slot => Date.parse(slot.ends_at)>Date.now());
+  const nowSlot = upcoming[0];
+  const automatic = gradeThree && current.lesson_auto;
+  const currentStart = automatic ? nowSlot?.starts_at : current.next_lesson_at;
+  const planned = currentStart && (automatic || Date.parse(currentStart)>Date.now());
+  const label = planned ? '授業のお知らせ　'+lessonLabel(currentStart,automatic ? nowSlot?.ends_at : null)
+    : '授業のお知らせ';
   const editor = teacherFold(parent,label,!planned).body;
-  const {node,save} = form(editor,'日時を保存',async values => {
-    if (!values.nextStart) alertUser('次回授業の日時を入力してください。');
-    const start = new Date(values.nextStart+'+09:00');
-    if (!Number.isFinite(start.getTime()) || start.getTime() <= Date.now()) {
+  const {node,save} = form(editor,'お知らせを保存',async values => {
+    const auto = Boolean(switchField?.checked);
+    const start = field.value ? new Date(field.value+'+09:00') : null;
+    if (!start && !(auto && !nowSlot)) alertUser('授業日時を入力してください。');
+    if (start && (!Number.isFinite(start.getTime()) || (!auto && start.getTime() <= Date.now()))) {
       alertUser('これからの授業日時を入力してください。');
     }
-    await saveNextLesson(start.toISOString());
-    return '次回授業の日時を公開しました。';
+    if (auto && start && !slots.has(field.value)) alertUser('自動更新では予定表のコマを選んでください。');
+    await saveNotice(auto,start?.toISOString() ?? null,values.message.trim());
+    return auto ? 'お知らせを保存しました。授業の終了後に自動で切り替わります。' : '授業のお知らせを公開しました。';
   });
-  async function saveNextLesson(value) {
-    const saved = await checked(db.rpc('kokugo_set_next_lesson',{p_class:current.id,p_start:value}));
-    if (!saved) alertUser('日時を保存できませんでした。担当クラスを確認してください。');
+  async function saveNotice(auto,start,message) {
+    const saved = await checked(db.rpc('kokugo_save_lesson_notice',{
+      p_class:current.id,p_auto:auto,p_start:start,p_message:message
+    }));
+    if (!saved) alertUser('お知らせを保存できませんでした。授業日時とクラスを確認してください。');
     await render();
   }
   const dates = el('div','','notice-schedule-fields');
   node.append(dates);
-  const startField = input(dates,'授業日時','nextStart',{type:'datetime-local',required:true,
-    value:previous ? previous.year+'-'+previous.month+'-'+previous.day+'T'+previous.hour+':'+previous.minute : ''
-  });
-  addLessonSchedulePicker(dates,current.title,startField);
+  let switchField;
+  const slots = new Map(upcoming.map(slot => [lessonLocalValue(slot.starts_at),slot]));
+  const pick = el('select');
+  const manualLabel = el('option','授業を選択');
+  manualLabel.value = '';
+  pick.append(manualLabel);
+  if (gradeThree) {
+    const wrapper = el('label','中3国語の予定から選ぶ');
+    wrapper.append(pick);
+    dates.append(wrapper);
+    for (const [value,slot] of slots) {
+      const option = el('option',lessonLabel(slot.starts_at,slot.ends_at)+'（'+slot.units+'コマ）');
+      option.value = value;
+      pick.append(option);
+    }
+    pick.disabled = !slots.size;
+    if (!slots.size) manualLabel.textContent = timetableAvailable ? 'これからの予定はありません' : '予定表を読み込めませんでした';
+    switchField = input(dates,'コマが終わったら自動で次の予定に切り替える','lessonAuto',{type:'checkbox'});
+    switchField.checked = automatic;
+    switchField.disabled = !timetableAvailable;
+    switchField.parentElement.classList.add('check');
+  }
+  const field = input(dates,'授業日時','nextStart',{type:'datetime-local',value:lessonLocalValue(currentStart)});
+  const message = input(node,'このコマのお知らせ（自由記述）','message',{multiline:true,max:2000});
+  const drafts = new Map();
+  let editingValue = field.value;
+  function selectSlot(value) {
+    drafts.set(editingValue,message.value);
+    field.value = value;
+    editingValue = value;
+    pick.value = slots.has(value) ? value : '';
+    const time = value ? Date.parse(value+'+09:00') : NaN;
+    message.value = drafts.get(value) ?? (Number.isFinite(time) ? current.lesson_messages?.[new Date(time).toISOString()] : '') ?? '';
+  }
+  const firstValue = editingValue;
+  editingValue = null;
+  selectSlot(firstValue);
+  function showMode() {
+    field.readOnly = Boolean(switchField?.checked);
+    if (field.readOnly && !slots.has(field.value)) selectSlot(lessonLocalValue(nowSlot?.starts_at));
+  }
+  pick.onchange = () => {
+    if (pick.value) selectSlot(pick.value);
+    else pick.value = slots.has(field.value) ? field.value : '';
+  };
+  field.onchange = () => selectSlot(field.value);
+  if (switchField) switchField.onchange = showMode;
+  showMode();
   const actions = el('div','','notice-editor-actions');
   actions.append(save);
-  if (previous) actions.append(button('表示を取り下げる',async () => {
-    await saveNextLesson(null);
-    return '次回授業の日時を取り下げました。';
+  if (current.next_lesson_at || automatic) actions.append(button('表示を取り下げる',async () => {
+    await saveNotice(false,null,'');
+    return '授業のお知らせを取り下げました。';
   },'secondary'));
   node.append(actions);
 }
-function nextLessonBanner(start) {
+let lessonNoticeTimer;
+let refreshLessonNotice;
+function mountLessonNotice(parent,fallbackStart) {
+  clearTimeout(lessonNoticeTimer);
   const banner = el('section','','next-lesson');
-  if (!start || Date.parse(start) <= Date.now()) {
-    banner.textContent = '次回授業の日時は、決まり次第お知らせします。';
-    return banner;
+  const timeLine = el('p');
+  const message = el('p','','lesson-notice-text');
+  banner.append(timeLine,message);
+  parent.append(banner);
+  let refreshAt = 0;
+  let loading = false;
+  function draw(slot) {
+    const current = Date.parse(slot.server_now) || Date.now();
+    const limit = Date.parse(slot.end || slot.start);
+    const live = Boolean(slot.start && limit>current);
+    timeLine.textContent = live ? '授業日時　'+lessonLabel(slot.start,slot.end)
+      : '次回授業の日時は、決まり次第お知らせします。';
+    message.textContent = live ? slot.message || '' : '';
+    message.hidden = !message.textContent;
+    return live ? Date.now()+limit-current : Infinity;
   }
-  const {month,day,hour,minute} = lessonParts(start);
-  const date = el('time',Number(month)+'月'+Number(day)+'日 '+Number(hour)+'時'+(Number(minute) ? Number(minute)+'分' : ''));
-  date.dateTime = start;
-  banner.append(document.createTextNode('次回授業は '),date,document.createTextNode(' から'));
-  return banner;
+  draw({start:fallbackStart});
+  async function load() {
+    if (!banner.isConnected || loading) return;
+    loading = true;
+    clearTimeout(lessonNoticeTimer);
+    try {
+      refreshAt = draw(await checked(db.rpc('kokugo_read_lesson_notice',{p_member:studentPageKey})) || {});
+    } catch {
+      refreshAt = Date.now()+30000;
+    } finally {
+      loading = false;
+      if (banner.isConnected && Number.isFinite(refreshAt)) {
+        lessonNoticeTimer = setTimeout(() => {
+          if (!document.hidden) load();
+        },Math.min(Math.max(refreshAt-Date.now()+120,120),2147480000));
+      }
+    }
+  }
+  refreshLessonNotice = () => { if (Date.now()>=refreshAt) load(); };
+  load();
 }
 const maxPdfBytes = 5 * 1024 * 1024;
 async function encodePdf(pdf) {
@@ -2209,7 +2262,8 @@ async function studentPage(pageToRender) {
   showRoom(activeStudentRoom);
 
   const homework = page.notices.filter(hasHomework);
-  notices.append(el('h2','お知らせ'),nextLessonBanner(page.next_lesson_at));
+  notices.append(el('h2','お知らせ'));
+  mountLessonNotice(notices,page.next_lesson_at);
   homeworkRoom.append(el('h2','宿題'));
   if (!homework.length) section('公開中の宿題はありません',homeworkRoom);
   for (const notice of homework) {
@@ -2257,7 +2311,9 @@ if (!teacher) {
   refresh.append(button('更新',refreshStudentPage,'secondary'));
   refreshDaily();
   setInterval(refreshDaily,30000);
-  document.addEventListener('visibilitychange',() => {if (!document.hidden) refreshDaily();});
+  document.addEventListener('visibilitychange',() => {
+    if (!document.hidden) { refreshDaily(); refreshLessonNotice?.(); }
+  });
 }
 if (!db) status.textContent = 'ページを読み込めませんでした。再読み込みしてください。';
 else if (!teacher) run(render);
