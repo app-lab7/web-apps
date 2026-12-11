@@ -235,6 +235,7 @@ input[type=checkbox]{accent-color:var(--blue)}
 .sp-item summary::before{content:'';flex:none;width:8px;height:8px;border-right:2.5px solid #8a6d1d;border-bottom:2.5px solid #8a6d1d;transform:rotate(-45deg);transition:transform .15s}
 .sp-item[open] summary::before{transform:rotate(45deg)}
 .study-points-text{margin:0 0 10px;padding-left:16px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:.95rem;font-weight:400}
+.study-points-hint{margin:0;padding:9px 0 2px;font-size:.82rem;font-weight:650;color:#7a6a3c;border-bottom:1px solid #ecd9a4}
 .study-points-empty{margin:8px 0;white-space:pre-line;color:#7a6a3c;font-size:.95rem}
 .study-points-stamp{margin:0 0 6px;text-align:right;font-size:.8rem;color:#7a6a3c}
 .study-points-help{margin:0 0 10px;white-space:pre-line;font-size:.92rem;color:var(--muted,#5b5870)}
@@ -1178,7 +1179,9 @@ function mountStudyPoints(parent) {
   const list = el('div','','sp-list');
   const placeholder = el('p','まだ勉強ポイントは\n登録されていません。','study-points-empty');
   const stamp = el('p','','study-points-stamp');
-  card.append(list,placeholder,stamp);
+  const hint = el('p','タイトルをタップして解説を見る','study-points-hint');
+  hint.hidden = true;
+  card.append(hint,list,placeholder,stamp);
   heading.hidden = card.hidden = true;
   parent.append(heading,card);
   (async () => {
@@ -1192,6 +1195,7 @@ function mountStudyPoints(parent) {
         list.append(fold);
       }
       placeholder.hidden = items.length>0;
+      hint.hidden = !items.length;
       stamp.hidden = !items.length || !data.updated_at;
       if (!stamp.hidden) {
         stamp.textContent = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric'}).format(new Date(data.updated_at))+' 更新';
