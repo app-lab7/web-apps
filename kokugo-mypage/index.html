@@ -113,7 +113,6 @@ main{padding-top:12px}
 .student-rooms,.teacher-page .teacher-tabs{display:grid;gap:8px}
 .student-rooms{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px}
 .student-rooms.is-dashboard{grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 14px}
-.student-rooms.is-dashboard button:last-child{grid-column:1/-1}
 .student-rooms button,.teacher-page .teacher-tabs button{
   display:flex;min-width:0;align-items:center;justify-content:center;gap:3px;flex-direction:column;
   background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;
@@ -239,6 +238,7 @@ const MENU_ICONS = {
   '⚐':'<path d="M6 21V4M6 5h11l-2 3.5L17 12H6"/>',
   '⌂':'<path d="M5 4.5h14M6 4.5v15M18 4.5v15M6 19.5h12M9 9h6"/>',
   '✎':'<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19l-4 1zM14.5 6.5l3 3"/>',
+  '✐':'<path d="M4 20h16"/><path d="M6 16l1-4 8.5-8.5a2 2 0 0 1 3 3L10 15l-4 1z"/>',
   '☑':'<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5M9 13l2.2 2.2L15.5 10.5"/>'
 };
 function decorateMenuButton(control,glyph) {
@@ -2342,16 +2342,19 @@ function buildStudentGoals(parent) {
     } finally { loading = false; }
   };
 }
-function buildTestRecords(parent,notices) {
-  const panel = el('div');
-  parent.append(el('h2','小テスト記録'),panel);
+function buildTestRecords(recordsParent,inputParent,notices) {
+  const recordsPanel = el('div');
+  const inputPanel = el('div');
+  recordsParent.append(el('h2','小テスト記録'),recordsPanel);
+  inputParent.append(el('h2','小テスト入力'),inputPanel);
+  const both = [recordsPanel,inputPanel];
   if (!notices.length) {
-    section('記録できる小テストはありません',panel);
+    for (const panel of both) section('記録できる小テストはありません',panel);
     return async () => {};
   }
   const identity = studentShareIdentity();
   if (!identity) {
-    section('点数の入力には、共有用の生徒リンクをこの端末で一度開いてください。',panel);
+    for (const panel of both) section('点数の入力には、共有用の生徒リンクをこの端末で一度開いてください。',panel);
     return async () => {};
   }
   let loaded = false;
@@ -2359,25 +2362,36 @@ function buildTestRecords(parent,notices) {
   return async function load() {
     if (loaded || loading) return;
     loading = true;
-    panel.replaceChildren(el('p','小テスト記録を読み込み中…','muted'));
+    for (const panel of both) panel.replaceChildren(el('p','小テスト記録を読み込み中…','muted'));
     try {
       const rows = await checked(db.rpc('kokugo_read_shared_test_results',identity));
       if (!Array.isArray(rows)) {
-        panel.replaceChildren(el('p','共有リンクが無効です。先生に専用QRを確認してください。','muted'));
+        for (const panel of both) panel.replaceChildren(el('p','共有リンクが無効です。先生に専用QRを確認してください。','muted'));
         loaded = true;
         return;
       }
       const records = new Map(rows.map(row => [row.notice_id,row]));
-      panel.replaceChildren();
-      panel.append(el('p','保存した点数は先生も確認できます。','muted'));
+      for (const panel of both) panel.replaceChildren();
+      recordsPanel.append(el('p','保存した点数は先生も確認できます。点数の入力・修正は「小テスト入力」からできます。','muted'));
+      inputPanel.append(el('p','点数を入力して保存します。保存した内容は「小テスト記録」に表示されます。','muted'));
       const ordered = [...notices].sort((a,b) => testResultDate(b).localeCompare(testResultDate(a)));
       for (const notice of ordered) {
         const record = records.get(notice.id);
-        const card = el('section','','score-entry');
         const title = testResultLabel(notice);
-        card.append(el('h3',dateText(testResultDate(notice))+' の漢字小テスト'));
+        const heading = dateText(testResultDate(notice))+' の漢字小テスト';
+        const resultText = r => r ? '記録済み　'+r.score+'点 / '+r.max_score+'点' : '点数未入力';
+
+        const viewCard = el('section','','score-entry');
+        viewCard.append(el('h3',heading));
+        if (title) viewCard.append(el('p',title,'goal'));
+        const viewResult = el('p',resultText(record),'muted');
+        viewCard.append(viewResult);
+        recordsPanel.append(viewCard);
+
+        const card = el('section','','score-entry');
+        card.append(el('h3',heading));
         if (title) card.append(el('p',title,'goal'));
-        const result = el('p',record ? '記録済み　'+record.score+'点 / '+record.max_score+'点' : '点数未入力','muted');
+        const result = el('p',resultText(record),'muted');
         card.append(result);
         const {node,save} = form(card,'点数を保存',async values => {
           const score = Number(values.score);
@@ -2390,7 +2404,7 @@ function buildTestRecords(parent,notices) {
             ...identity,p_notice:notice.id,p_score:score,p_max:max
           }));
           if (!saved) alertUser('点数を保存できませんでした。専用QRを確認してください。');
-          result.textContent = '記録済み　'+score+'点 / '+max+'点';
+          result.textContent = viewResult.textContent = resultText({score,max_score:max});
           return '小テストの点数を保存しました。';
         });
         const fields = el('div','','score-fields');
@@ -2400,11 +2414,11 @@ function buildTestRecords(parent,notices) {
         scoreField.min = '0';
         maxField.min = '1';
         node.append(save);
-        panel.append(card);
+        inputPanel.append(card);
       }
       loaded = true;
     } catch {
-      panel.replaceChildren(el('p','小テスト記録を取得できませんでした。','muted'),button('再試行',load,'secondary'));
+      for (const panel of both) panel.replaceChildren(el('p','小テスト記録を取得できませんでした。','muted'),button('再試行',load,'secondary'));
     } finally { loading = false; }
   };
 }
@@ -2442,14 +2456,16 @@ async function studentPage(pageToRender) {
   const tests = el('div');
   const records = el('div');
   const kanjiTests = page.notices.filter(hasKanjiTest);
-  const loadTestRecords = buildTestRecords(records,kanjiTests);
+  const testInput = el('div');
+  const loadTestRecords = buildTestRecords(records,testInput,kanjiTests);
   const rooms = [
     ['お知らせ',notices],
     ['宿題',homeworkRoom],
     ['今日の問題',questions],
     ['目標',goals],
     ['テスト確認',tests],
-    ['小テスト記録',records]
+    ['小テスト記録',records],
+    ['小テスト入力',testInput]
   ];
   const navigation = el('nav','','student-rooms');
   navigation.setAttribute('aria-label','マイページの部屋');
@@ -2465,13 +2481,13 @@ async function studentPage(pageToRender) {
       room.hidden = !active;
       navigation.children[roomIndex].setAttribute('aria-pressed',String(active));
       if (active && room === goals) loadGoals();
-      if (active && room === records) loadTestRecords();
+      if (active && (room === records || room === testInput)) loadTestRecords();
     });
   }
   rooms.forEach(([label,room],index) => {
     room.id = 'student-room-'+index;
     const control = el('button',label,'secondary');
-    decorateMenuButton(control,['⌂','▤','✎','⚐','☑','▥'][index]);
+    decorateMenuButton(control,['⌂','▤','✎','⚐','☑','▥','✐'][index]);
     if (room === homeworkRoom) control.append(homeworkStatus);
     control.type = 'button';
     control.setAttribute('aria-controls',room.id);
