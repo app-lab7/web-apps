@@ -216,6 +216,16 @@ input[type=checkbox]{accent-color:var(--blue)}
 .auto-help.is-on{font-weight:650}
 .auto-help{white-space:pre-line}
 .notice-schedule-fields>.auto-switch{margin-bottom:0;font-size:1.08rem}
+
+/* student: test average and rank (only students who entered a score are counted) */
+.score-stats{margin-top:10px}
+.score-stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.score-stat{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border-radius:10px;background:#edf3ff;min-width:0}
+.score-stat-label{font-size:.78rem;font-weight:650;color:#435575}
+.score-stat-value{font-size:1.2rem;line-height:1.3;color:var(--blue);white-space:nowrap}
+.score-stat-sub{font-size:.78rem;color:#435575}
+.score-stat-note{margin:6px 0 0;font-size:.8rem}
+@media(max-width:360px){#exam-countdown .countdown-grid{grid-template-columns:1fr}}
 </style>
 <header class="app-header"><div class="header-inner">
 <svg id="brand" class="app-brand" viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"></svg>
@@ -2437,6 +2447,36 @@ function buildTestRecords(recordsParent,inputParent,notices) {
         return;
       }
       const records = new Map(rows.map(row => [row.notice_id,row]));
+      let stats = new Map();
+      const statNodes = new Map();
+      async function loadStats() {
+        try {
+          const list = await checked(db.rpc('kokugo_read_shared_test_stats',identity));
+          stats = new Map(Array.isArray(list) ? list.map(item => [item.notice_id,item]) : []);
+        } catch { /* 集計が取れなくても点数の記録は表示する */ }
+      }
+      function drawStats(noticeId) {
+        const node = statNodes.get(noticeId);
+        const st = stats.get(noticeId);
+        if (!node) return;
+        node.replaceChildren();
+        node.hidden = !st;
+        if (!st) return;
+        const cell = (label,value,sub) => {
+          const box = el('div','','score-stat');
+          box.append(el('span',label,'score-stat-label'),el('strong',value,'score-stat-value'));
+          if (sub) box.append(el('span',sub,'score-stat-sub'));
+          return box;
+        };
+        const grid = el('div','','score-stat-grid');
+        grid.append(
+          cell('平均点',st.same_max ? st.avg_score+'点' : st.avg_pct+'%',st.same_max ? '満点'+st.max+'点' : '得点率'),
+          cell('順位',st.rank ? st.n+'人中 '+st.rank+'位' : '未入力','')
+        );
+        node.append(grid,el('p',st.rank ? '点数を入力した生徒'+st.n+'人での集計です。'
+          : '点数を入力すると順位が表示されます。','muted score-stat-note'));
+      }
+      await loadStats();
       for (const panel of both) panel.replaceChildren();
       recordsPanel.append(el('p','保存した点数は先生も確認できます。','muted'),el('p','入力・修正は「小テスト入力」から。','muted'));
       inputPanel.append(el('p','点数を入力して保存します。','muted'),el('p','保存すると「小テスト記録」に出ます。','muted'));
@@ -2452,6 +2492,10 @@ function buildTestRecords(recordsParent,inputParent,notices) {
         if (title) viewCard.append(el('p',title,'goal'));
         const viewResult = el('p',resultText(record),'muted');
         viewCard.append(viewResult);
+        const statNode = el('div','','score-stats');
+        statNodes.set(notice.id,statNode);
+        viewCard.append(statNode);
+        drawStats(notice.id);
         recordsPanel.append(viewCard);
 
         const card = el('section','','score-entry');
@@ -2471,6 +2515,8 @@ function buildTestRecords(recordsParent,inputParent,notices) {
           }));
           if (!saved) alertUser('点数を保存できませんでした。専用QRを確認してください。');
           result.textContent = viewResult.textContent = resultText({score,max_score:max});
+          await loadStats();
+          for (const id of statNodes.keys()) drawStats(id);
           return '小テストの点数を保存しました。';
         });
         const fields = el('div','','score-fields');
