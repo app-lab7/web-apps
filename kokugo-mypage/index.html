@@ -23,7 +23,7 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 
 #exam-countdown{padding:12px 15px;background:#e9f0fc;border-color:#cedbf0}#exam-countdown h2,.daily-heading h2{font-size:1.12rem;margin:0}.countdown-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}.countdown-item{background:#fff;border:1px solid #d6deed;border-radius:9px;padding:7px 10px}.countdown-label{font-weight:650;font-size:.87rem}.countdown-number{font-size:clamp(1.3rem,4vw,2rem);font-weight:800;line-height:1.2;margin:1px 0;color:#2c436d}.countdown-item a{font-size:.79rem;color:#435575}
 .daily-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.daily-heading time{font-size:.85rem;color:#435575}.daily-list{margin:8px 0 0;padding-left:25px}.daily-list li{padding:5px 0 8px;border-bottom:1px solid #e3eaf4}.daily-list li:last-child{border-bottom:0;padding-bottom:0}.daily-list h3{font-size:.9rem;color:#2c436d;margin:0}.daily-list p{margin:2px 0}.daily-list .muted{font-size:.85rem}.daily-prompt{font-weight:600}.daily-answer{margin-top:3px}.daily-answer summary{font-size:.86rem;color:#2c436d}.daily-answer-text{color:#244f3b;font-weight:700}.daily-list button[aria-pressed=true]{background:#2c436d;color:#fff}
-.student-rooms{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0 0 14px}
+.student-rooms{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:0 0 14px}
 .student-rooms button{width:100%;margin:0;padding:8px 2px;font-size:clamp(.84rem,3.6vw,1rem);white-space:nowrap}
 .student-rooms button[aria-pressed="true"]{background:#2c436d;color:#fff;font-weight:700}
 .member-progress{display:flex;flex-wrap:wrap;gap:4px 6px;margin:5px 0 0}
@@ -71,7 +71,8 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 .notice-form-area[open]>summary{border-bottom:1px solid #e9dce0}
 .notice-form-content{padding:10px 11px 0}
 @media(max-width:600px){
-  .teacher-page .teacher-tabs button{flex:1;padding-inline:8px}
+  .teacher-page .teacher-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .teacher-page .teacher-tabs button{padding:8px 2px;font-size:.875rem;white-space:nowrap}
   .notice-editor-actions button{min-height:44px}
   .notice-editor-actions button:first-child{flex:1 1 12rem}
 }
@@ -112,7 +113,6 @@ const status = get('status');
 const params = new URLSearchParams(location.search);
 const teacher = params.get('mode') === 'teacher';
 const invite = params.get('invite');
-const fields = ['lesson','due','test','homework','kanji'];
 const db = window.supabase?.createClient('https://sqtgtzouaodytpkapmqn.supabase.co','sb_publishable_nJIR_zrTyJArCVLRjlrQfQ__wvnmUag', {
   auth:{storageKey:teacher ? 'kokugo-mypage-auth-v1' : 'kokugo-mypage-student',persistSession:teacher,autoRefreshToken:teacher,detectSessionInUrl:teacher}
 });
@@ -232,9 +232,6 @@ function hasHomework(notice) {
 }
 function hasKanjiTest(notice) {
   return Boolean(notice.kanji || notice.kanji_pdf_name || notice.kanji_pdf_index?.length);
-}
-function hasNoticeContent(notice) {
-  return hasHomework(notice) || hasKanjiTest(notice);
 }
 function addPdfButton(container,label,loadPdf) {
   const open = button(label,async () => {
@@ -390,6 +387,8 @@ async function teacherPage() {
   const noticesView = el('div');
   const studentsTab = button('生徒一覧',() => activate('students'));
   const noticesTab = button('お知らせ',() => activate('notices'));
+  const homeworkView = el('div');
+  const homeworkTab = button('宿題',() => activate('homework'));
   const scoresView = el('div');
   const scoresTab = button('小テスト結果',() => activate('scores'));
   const loadScoresRoom = buildTeacherScores(scoresView,members,notices);
@@ -400,6 +399,8 @@ async function teacherPage() {
     teacherTab = tab;
     studentsView.hidden = tab !== 'students';
     noticesView.hidden = tab !== 'notices';
+    homeworkView.hidden = tab !== 'homework';
+    homeworkTab.setAttribute('aria-pressed',String(tab === 'homework'));
     scoresView.hidden = tab !== 'scores';
     scoresTab.setAttribute('aria-pressed',String(tab === 'scores'));
     if (tab === 'scores') loadScoresRoom();
@@ -410,8 +411,8 @@ async function teacherPage() {
     noticesTab.setAttribute('aria-pressed',String(tab === 'notices'));
     if (tab === 'students') refreshRosterProgress?.();
   }
-  tabs.append(studentsTab,noticesTab,scoresTab,goalsTab);
-  app.append(tabs,studentsView,noticesView,scoresView,goalsView);
+  tabs.append(studentsTab,noticesTab,homeworkTab,scoresTab,goalsTab);
+  app.append(tabs,studentsView,noticesView,homeworkView,scoresView,goalsView);
   activate(teacherTab);
 
   const roster = el('div');
@@ -434,21 +435,31 @@ async function teacherPage() {
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
   drawNextLessonEditor(current,noticesView);
-  drawNoticeEditor(current,noticesView);
-  const published = notices.filter(hasNoticeContent);
-  const history = teacherFold(noticesView,'公開中のお知らせ · '+published.length+'件',!draft).body;
+  drawTeacherNoticeRoom(current,noticesView,notices,'kanji');
+  drawTeacherNoticeRoom(current,homeworkView,notices,'homework');
+}
+function drawTeacherNoticeRoom(current,parent,notices,kind) {
+  const homework = kind === 'homework';
+  const tab = homework ? 'homework' : 'notices';
+  const label = homework ? '宿題' : '漢字小テスト';
+  const entry = teacherTab === tab ? draft : null;
+  const editorId = kind+'-editor';
+  drawNoticeEditor(current,parent,kind,entry,editorId);
+  const published = notices.filter(homework ? hasHomework : hasKanjiTest);
+  const history = teacherFold(parent,'公開中の'+label+' · '+published.length+'件',!entry).body;
   for (const notice of published) {
     const saved = teacherFold(history,dateText(notice.lesson)+' の授業');
-    const card = noticeCard(notice);
+    const card = noticeCard(notice,kind);
     card.querySelector('h3').remove();
-    card.append(button('編集',async () => {
+    card.append(button(label+'を編集',async () => {
+      teacherTab = tab;
       draft = notice;
       await render();
-      get('notice-editor').scrollIntoView({block:'start'});
+      get(editorId).scrollIntoView({block:'start'});
     },'secondary'));
     saved.body.append(card);
   }
-  if (!published.length) history.append(el('p','公開中のお知らせはありません。','muted'));
+  if (!published.length) history.append(el('p','公開中の'+label+'はありません。','muted'));
 }
 function isPracticeMember(member) {
   return member.label.normalize('NFKC').includes('テスト');
@@ -973,51 +984,42 @@ function drawKanjiCatalog(parent,classTitle,enqueue) {
   parent.append(panel);
   showUnits();
 }
-function drawNoticeEditor(current,parent) {
-  const editor = teacherFold(parent,draft ? 'お知らせを編集' : 'お知らせを作成',Boolean(draft));
-  editor.fold.id = 'notice-editor';
-  const {node,save} = form(editor.body,draft ? '変更を公開' : '公開する',async values => {
-    const row = Object.fromEntries(fields.map(key => [key,values[key].trim()]));
-    const [homeworkPdfCount,kanjiPdfCount] = await Promise.all([homeworkPdfs.collect(row),kanjiPdfs.collect(row)]);
-    const homeworkPresent = row.homework || homeworkPdfCount;
-    const kanjiPresent = row.kanji || kanjiPdfCount;
-    if (!(homeworkPresent || kanjiPresent)) alertUser('宿題、漢字テストの範囲、PDFのいずれかを入力してください。');
-    row.due = homeworkPresent && row.due ? row.due : null;
-    row.test = kanjiPresent && row.test ? row.test : null;
-    if (draft) await checked(db.from('kokugo_notices').update(row).eq('id',draft.id).select('id').single());
-    else await checked(db.from('kokugo_notices').insert({...row,class_id:current.id}));
+function drawNoticeEditor(current,parent,kind,entry,editorId) {
+  const homework = kind === 'homework';
+  const label = homework ? '宿題' : '漢字小テスト';
+  const dateKey = homework ? 'due' : 'test';
+  const sharedNotice = entry && (homework ? hasKanjiTest(entry) : hasHomework(entry));
+  const editor = teacherFold(parent,entry ? label+'を編集' : label+'を登録',Boolean(entry));
+  editor.fold.id = editorId;
+  const {node,save} = form(editor.body,entry ? '変更を公開' : label+'を公開',async values => {
+    const row = {lesson:values.lesson,[kind]:values[kind].trim()};
+    const count = await pdfEditor.collect(row);
+    const present = row[kind] || count;
+    if (!present && !sharedNotice) alertUser(label+'の内容を入力するか、PDFを添付してください。');
+    row[dateKey] = present && values[dateKey] ? values[dateKey] : null;
+    if (entry) {
+      await checked(db.from('kokugo_notices').update(row).eq('id',entry.id).eq('class_id',current.id).select('id').single());
+    } else {
+      await checked(db.from('kokugo_notices').insert({...row,class_id:current.id}));
+    }
     draft = null;
     await render();
-    return '生徒マイページに公開しました。';
+    return label+'を生徒マイページに公開しました。';
   });
   node.classList.add('notice-editor-form');
-  input(node,'授業日','lesson',{type:'date',required:true,value:draft?.lesson});
-  function group(label,open) {
-    const fold = el('details','','notice-form-area');
-    fold.open = open;
-    const body = el('div','','notice-form-content');
-    fold.append(el('summary',label),body);
-    node.append(fold);
-    return body;
-  }
-  const homework = group('宿題',Boolean(draft && hasHomework(draft)));
-  input(homework,'提出日','due',{type:'date',value:draft?.due});
-  input(homework,'宿題の内容','homework',{multiline:true,max:2000,value:draft?.homework});
-  const homeworkPdfs = drawPdfEditor(homework,draft,{
-    label:'宿題PDF',column:'homework_pdfs',index:'homework_pdf_index'
-  });
-  const kanji = group('漢字小テスト',Boolean(draft && hasKanjiTest(draft)));
-  input(kanji,'実施日','test',{type:'date',value:draft?.test});
-  input(kanji,'出題範囲','kanji',{multiline:true,max:2000,value:draft?.kanji});
+  input(node,'授業日','lesson',{type:'date',required:true,value:entry?.lesson});
+  if (sharedNotice) node.append(el('p','この授業日は宿題と漢字小テストで共通です。','muted'));
+  input(node,homework ? '提出日' : '実施日',dateKey,{type:'date',value:entry?.[dateKey]});
+  input(node,homework ? '宿題の内容' : '出題範囲',kind,{multiline:true,max:2000,value:entry?.[kind]});
   const catalog = el('div');
-  kanji.append(catalog);
-  const kanjiPdfs = drawPdfEditor(kanji,draft,{
-    label:'漢字テストPDF',column:'kanji_pdfs',index:'kanji_pdf_index',legacy:true
-  });
-  drawKanjiCatalog(catalog,current.title,kanjiPdfs.enqueue);
+  if (!homework) node.append(catalog);
+  const pdfEditor = drawPdfEditor(node,entry,homework
+    ? {label:'宿題PDF',column:'homework_pdfs',index:'homework_pdf_index'}
+    : {label:'漢字テストPDF',column:'kanji_pdfs',index:'kanji_pdf_index',legacy:true});
+  if (!homework) drawKanjiCatalog(catalog,current.title,pdfEditor.enqueue);
   const actions = el('div','','notice-editor-actions');
   actions.append(save);
-  if (draft) actions.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
+  if (entry) actions.append(button('編集をやめる',async () => {draft = null; await render();},'secondary'));
   node.append(actions);
 }
 function drawMembers(roster,members,classId,latestHomework) {
@@ -2166,6 +2168,7 @@ async function studentPage(pageToRender) {
   studentPageReady = true;
   refreshDaily(true);
   const notices = el('div');
+  const homeworkRoom = el('div');
   const questions = el('div');
   const goals = el('div');
   const loadGoals = buildStudentGoals(goals);
@@ -2175,6 +2178,7 @@ async function studentPage(pageToRender) {
   const loadTestRecords = buildTestRecords(records,kanjiTests);
   const rooms = [
     ['お知らせ',notices],
+    ['宿題',homeworkRoom],
     ['今日の問題',questions],
     ['目標',goals],
     ['テスト確認',tests],
@@ -2206,7 +2210,8 @@ async function studentPage(pageToRender) {
 
   const homework = page.notices.filter(hasHomework);
   notices.append(el('h2','お知らせ'),nextLessonBanner(page.next_lesson_at));
-  if (!homework.length) section('公開中の宿題はありません',notices);
+  homeworkRoom.append(el('h2','宿題'));
+  if (!homework.length) section('公開中の宿題はありません',homeworkRoom);
   for (const notice of homework) {
     const card = noticeCard(notice,'homework');
     if (hasHomework(notice)) {
@@ -2237,7 +2242,7 @@ async function studentPage(pageToRender) {
       label.prepend(checkbox);
       card.append(label);
     }
-    notices.append(card);
+    homeworkRoom.append(card);
   }
 
   tests.append(el('h2','テスト確認'));
