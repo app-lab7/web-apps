@@ -139,13 +139,16 @@ main{padding-top:12px}
 .roster-list .member-card{border:0;border-bottom:1px solid #e5eaf1;border-radius:0}
 .roster-list .member-card:first-child{border-radius:10px 10px 0 0}
 .roster-list .member-card:last-child{border:0;border-radius:0 0 10px 10px}
-.member-card>summary{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;list-style:none;padding:8px 23px 8px 9px}
+.member-card>summary{position:relative;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,3fr);align-items:center;gap:6px;list-style:none;padding:6px 21px 6px 9px;min-height:44px}
 .member-card>summary::-webkit-details-marker{display:none}
-.member-card>summary::after{content:'›';position:absolute;right:9px;top:7px;color:#516079;font-size:1.1rem}
+.member-card>summary::after{content:'›';position:absolute;right:7px;top:50%;translate:0 -50%;color:#516079;font-size:1.1rem}
 .member-card[open]>summary::after{transform:rotate(90deg)}
-.member-card .member-name{font-weight:750;min-width:50px}
-.member-progress{margin:0;gap:3px 4px}
-.member-progress .badge{font-size:.72rem;white-space:nowrap}
+.member-card .member-name{font-weight:750;min-width:0;font-size:clamp(.82rem,4vw,1rem);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-card[open] .member-name{white-space:normal;overflow-wrap:anywhere}
+.member-progress{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.2fr) minmax(0,.85fr);gap:3px;margin:0;min-width:0}
+.member-progress .badge{display:grid;justify-items:center;gap:1px;min-width:0;padding:3px 2px;border-radius:6px;line-height:1.18;font-size:clamp(.57rem,2.5vw,.73rem);white-space:nowrap}
+.member-progress .progress-label{font-weight:550}
+.member-progress .progress-value{font-weight:750;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #exam-countdown .countdown-grid{gap:5px;grid-template-columns:repeat(2,minmax(0,1fr))}
 #exam-countdown .countdown-item{padding:4px 7px}
 #exam-countdown .countdown-number{font-size:1.2rem}
@@ -1225,19 +1228,29 @@ function memberCard(member,latestHomework) {
   const card = el('details','','member-card');
   const summary = el('summary');
   const badges = el('span','','member-progress');
-  const homeworkBadge = el('span','','badge');
-  const dailyBadge = el('span','','badge');
-  const goalBadge = el('span','','badge');
-  function updateProgress(progress) {
-    homeworkBadge.textContent = '宿題 '+(latestHomework ? (progress ? (progress.homework_done ? '完了' : '未完了') : '確認中') : '登録なし');
-    dailyBadge.textContent = '今日の問題 '+(progress ? (progress.daily_done ? '完了' : '未完了') : '確認中');
-    homeworkBadge.classList.toggle('ok',Boolean(progress?.homework_done));
-    dailyBadge.classList.toggle('ok',Boolean(progress?.daily_done));
-    goalBadge.textContent = !progress ? '目標 確認中' : progress.goal_count ? '目標 '+progress.goals_done+'/'+progress.goal_count+' 達成' : '目標 未登録';
-    goalBadge.classList.toggle('ok',Boolean(progress?.goal_count && progress.goals_done === progress.goal_count));
+  function statusCell(label) {
+    const cell = el('span','','badge');
+    const value = el('span','','progress-value');
+    cell.append(el('span',label,'progress-label'),value);
+    badges.append(cell);
+    return (state,complete = false) => {
+      value.textContent = state;
+      cell.title = label+' '+state;
+      cell.classList.toggle('ok',Boolean(complete));
+    };
   }
-  badges.append(homeworkBadge,dailyBadge,goalBadge);
-  summary.append(el('span',member.label,'member-name'),badges);
+  const homeworkStatus = statusCell('宿題');
+  const dailyStatus = statusCell('今日の問題');
+  const goalStatus = statusCell('目標');
+  function updateProgress(progress) {
+    homeworkStatus(latestHomework ? (progress ? (progress.homework_done ? '完了' : '未完了') : '確認中') : '登録なし',progress?.homework_done);
+    dailyStatus(progress ? (progress.daily_done ? '完了' : '未完了') : '確認中',progress?.daily_done);
+    goalStatus(!progress ? '確認中' : progress.goal_count ? progress.goals_done+'/'+progress.goal_count+' 達成' : '未登録',
+      progress?.goal_count && progress.goals_done === progress.goal_count);
+  }
+  const name = el('span',member.label,'member-name');
+  name.title = member.label;
+  summary.append(name,badges);
   const content = el('div','','member-content');
   const genderEditor = form(content,'性別を保存',async values => {
     const gender = values.gender || null;
