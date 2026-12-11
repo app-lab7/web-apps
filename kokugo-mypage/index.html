@@ -226,6 +226,12 @@ input[type=checkbox]{accent-color:var(--blue)}
 .score-stat-sub{font-size:.78rem;color:#435575}
 .score-stat-note{margin:6px 0 0;font-size:.8rem}
 @media(max-width:360px){#exam-countdown .countdown-grid{grid-template-columns:1fr}}
+.study-points{background:#fff8e6;border:1px solid #ecd9a4;border-radius:12px;padding:13px 15px;margin:0 0 14px;color:#4a3a10}
+.study-points-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:1rem}
+.study-points-empty{margin:0;white-space:pre-line;color:#7a6a3c;font-size:.95rem}
+.study-points-stamp{margin:9px 0 0;text-align:right;font-size:.8rem;color:#7a6a3c}
+.study-points-help{margin:0 0 10px;white-space:pre-line;font-size:.92rem;color:var(--muted,#5b5870)}
+.teacher-page textarea[name=points]{min-height:11em}
 </style>
 <header class="app-header"><div class="header-inner">
 <svg id="brand" class="app-brand" viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"></svg>
@@ -497,7 +503,7 @@ async function render() {
   await teacherPage();
 }
 async function teacherPage() {
-  const classes = await checked(db.from('kokugo_classes').select('id,title,next_lesson_at,lesson_auto,lesson_messages').order('title'));
+  const classes = await checked(db.from('kokugo_classes').select('id,title,next_lesson_at,lesson_auto,lesson_messages,study_points,study_points_at').order('title'));
   const setup = teacherFold(app,classes.length ? '新しいクラスを作成' : 'クラスを作成',!classes.length);
   const {node,save} = form(setup.body,'クラスを作成',async values => {
     const name = values.title.trim();
@@ -636,6 +642,7 @@ async function teacherPage() {
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
   await drawNextLessonEditor(current,noticesView);
+  drawStudyPointsEditor(current,noticesView);
   drawTeacherNoticeRoom(current,kanjiView,notices,'kanji');
   drawTeacherNoticeRoom(current,homeworkView,notices,'homework');
 }
@@ -1028,6 +1035,24 @@ async function drawNextLessonEditor(current,parent) {
   },'secondary'));
   node.append(actions);
 }
+function drawStudyPointsEditor(current,parent) {
+  const filled = Boolean(current.study_points);
+  const editor = teacherFold(parent,'勉強ポイント'+(filled ? '　［公開中］' : '　［未記入］'),true).body;
+  editor.append(el('p','生徒画面の「お知らせ」の下に\n表示されます。\n重要事項やアドバイスを\n書いてください。\n空にして保存すると\n非表示になります。','study-points-help'));
+  const {node,save} = form(editor,'勉強ポイントを保存',async values => {
+    const text = values.points.trim();
+    const saved = await checked(db.rpc('kokugo_save_study_points',{p_class:current.id,p_text:text}));
+    if (!saved) alertUser('勉強ポイントを保存できませんでした。3000文字以内かご確認ください。');
+    await render();
+    return text ? '勉強ポイントを公開しました。' : '勉強ポイントを空にしました。生徒画面には表示されません。';
+  });
+  const field = input(node,'勉強ポイント','points',{multiline:true,max:3000,value:current.study_points || ''});
+  field.rows = 8;
+  field.placeholder = '例：\n・漢字は毎日5分ずつ復習する\n・記述問題は理由を書く';
+  const actions = el('div','','notice-editor-actions');
+  actions.append(save);
+  node.append(actions);
+}
 let lessonNoticeTimer;
 let refreshLessonNotice;
 function mountLessonNotice(parent,fallbackStart) {
@@ -1080,6 +1105,30 @@ function mountLessonNotice(parent,fallbackStart) {
   }
   refreshLessonNotice = () => { if (Date.now()>=refreshAt) load(); };
   load();
+}
+function mountStudyPoints(parent) {
+  const heading = el('h2','勉強ポイント');
+  const card = el('section','','study-points');
+  const body = el('p','','study-points-text');
+  const placeholder = el('p','まだ勉強ポイントは\n登録されていません。','study-points-empty');
+  const stamp = el('p','','study-points-stamp');
+  card.append(body,placeholder,stamp);
+  heading.hidden = card.hidden = true;
+  parent.append(heading,card);
+  (async () => {
+    try {
+      const data = await checked(db.rpc('kokugo_read_study_points',{p_member:studentPageKey}));
+      if (!data || !card.isConnected) return;
+      body.textContent = data.text || '';
+      body.hidden = !data.text;
+      placeholder.hidden = Boolean(data.text);
+      stamp.hidden = !data.text || !data.updated_at;
+      if (!stamp.hidden) {
+        stamp.textContent = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric'}).format(new Date(data.updated_at))+' 更新';
+      }
+      heading.hidden = card.hidden = false;
+    } catch { /* 読み込めない場合は表示しない */ }
+  })();
 }
 const maxPdfBytes = 5 * 1024 * 1024;
 async function encodePdf(pdf) {
@@ -2616,6 +2665,7 @@ async function studentPage(pageToRender) {
   const homework = page.notices.filter(hasHomework);
   notices.append(el('h2','お知らせ'));
   mountLessonNotice(notices,page.next_lesson_at);
+  mountStudyPoints(notices);
   homeworkRoom.append(el('h2','宿題'));
   if (!homework.length) section('公開中の宿題はありません',homeworkRoom);
   for (const notice of homework) {
