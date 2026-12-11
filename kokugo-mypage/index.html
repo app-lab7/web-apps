@@ -230,7 +230,7 @@ input[type=checkbox]{accent-color:var(--blue)}
 #student-room-0>h2.sp-heading::before{height:1.1em;width:4px}
 .study-points{background:#fff8e6;border:1px solid #ecd9a4;border-radius:12px;padding:0 12px;margin:0 0 12px;color:#4a3a10}
 .sp-item{border-bottom:1px solid #ecd9a4}.sp-item:last-of-type{border-bottom:0}
-.sp-item summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;padding:4px 0;font-weight:750;font-size:.95rem;line-height:1.35}
+.sp-item summary{white-space:pre-line;overflow-wrap:anywhere;list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;padding:4px 0;font-weight:750;font-size:.95rem;line-height:1.35}
 .sp-item summary::-webkit-details-marker{display:none}
 .sp-item summary::before{content:'';flex:none;width:8px;height:8px;border-right:2.5px solid #8a6d1d;border-bottom:2.5px solid #8a6d1d;transform:rotate(-45deg);transition:transform .15s}
 .sp-item[open] summary::before{transform:rotate(45deg)}
@@ -239,6 +239,7 @@ input[type=checkbox]{accent-color:var(--blue)}
 .study-points-stamp{margin:0 0 6px;text-align:right;font-size:.8rem;color:#7a6a3c}
 .study-points-help{margin:0 0 10px;white-space:pre-line;font-size:.92rem;color:var(--muted,#5b5870)}
 .sp-row{border:1px solid var(--line,#ddd);border-radius:10px;padding:10px;margin:0 0 10px;background:#fff}
+.sp-row textarea[name=spTitle]{min-height:0;height:auto}
 .sp-row-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .sp-tools{display:flex;gap:6px}.sp-tools button{width:auto;min-width:44px;min-height:40px;padding:4px 10px;margin:0}
 .sp-add{width:100%;margin:0 0 12px}
@@ -1058,8 +1059,8 @@ function drawStudyPointsEditor(current,parent) {
   const {node,save} = form(editor,'勉強ポイントを保存',async () => {
     const items = [];
     for (const row of rows.children) {
-      const title = row.querySelector('input').value.trim();
-      const body = row.querySelector('textarea').value.trim();
+      const title = row.querySelector('[name=spTitle]').value.replace(/\r\n?/g,'\n').trim();
+      const body = row.querySelector('[name=spBody]').value.trim();
       if (!title && !body) continue;
       if (!title) alertUser('タイトルが空のポイントがあります。タイトルを入力してください。');
       items.push({title,body});
@@ -1094,21 +1095,22 @@ function drawStudyPointsEditor(current,parent) {
       mk('↑','sp-up',() => { if (row.previousElementSibling) rows.insertBefore(row,row.previousElementSibling); renumber(); }),
       mk('↓','sp-down',() => { if (row.nextElementSibling) rows.insertBefore(row.nextElementSibling,row); renumber(); }),
       mk('削除','sp-del',() => {
-        const filled = row.querySelector('input').value.trim() || row.querySelector('textarea').value.trim();
+        const filled = row.querySelector('[name=spTitle]').value.trim() || row.querySelector('[name=spBody]').value.trim();
         if (filled && !window.confirm('このポイントを削除しますか？\n保存するまで生徒画面には反映されません。')) return;
         row.remove(); renumber();
       })
     );
     head.append(el('strong','','sp-no'),tools);
-    const {title,body} = {title:input(row,'タイトル','spTitle',{max:60,value:item.title}),body:input(row,'本文','spBody',{multiline:true,max:2000,value:item.body})};
+    const {title,body} = {title:input(row,'タイトル（Enterで改行できます）','spTitle',{multiline:true,max:60,value:item.title}),body:input(row,'本文','spBody',{multiline:true,max:2000,value:item.body})};
     title.placeholder = '例：記述問題のコツ';
+    title.rows = 2;
     body.rows = 5;
     row.prepend(head);
     rows.append(row);
     renumber();
   }
   saved.forEach(addRow);
-  addButton.onclick = () => { addRow(); rows.lastElementChild.querySelector('input').focus(); };
+  addButton.onclick = () => { addRow(); rows.lastElementChild.querySelector('[name=spTitle]').focus(); };
   node.append(rows,addButton);
   const actions = el('div','','notice-editor-actions');
   actions.append(save);
