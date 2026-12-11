@@ -184,6 +184,24 @@ input[type=search],.teacher-page input.student-search{min-height:44px}
 .member-progress .badge.ok{background:var(--ok-bg);color:var(--ok-ink)}
 .member-progress .progress-value{display:block;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:center}
 @media(max-width:350px){.member-card>summary{padding-right:18px}.member-progress .badge{font-size:.58rem}}
+
+/* ---- usability: keep feedback visible, larger tap targets (student side) ---- */
+#status{position:sticky;top:0;z-index:20;margin:0 0 10px;padding:10px 12px;border-radius:10px;background:#e9f0fc;border:1px solid #bccbea;color:#1f2f58;font-weight:650;box-shadow:0 2px 8px rgba(22,36,60,.12)}
+.teacher-page #status{background:var(--wine-soft);border-color:#dcbac6;color:var(--wine)}
+body:not(.teacher-page) button,body:not(.teacher-page) .button{min-height:44px}
+body:not(.teacher-page) input:not([type=checkbox]),body:not(.teacher-page) select{min-height:46px}
+body:not(.teacher-page) .check{min-height:48px;gap:12px}
+body:not(.teacher-page) .check input{width:28px;height:28px;flex:none}
+body:not(.teacher-page) .header-tools button{min-height:44px}
+body:not(.teacher-page) .score-fields{gap:12px}
+
+/* inside a room: one clear way back instead of the whole menu */
+.student-rooms:not(.is-dashboard){grid-template-columns:1fr;margin-bottom:10px}
+.student-rooms:not(.is-dashboard) button:not(:first-child){display:none}
+.student-rooms:not(.is-dashboard) button:first-child{flex-direction:row;justify-content:flex-start;gap:8px;min-height:48px;padding:8px 14px;background:#fff}
+.student-rooms:not(.is-dashboard) button:first-child span:last-of-type::after{content:'に戻る'}
+.student-rooms:not(.is-dashboard) button:first-child::before{content:'‹';font-size:1.5rem;line-height:1;color:var(--blue);margin-right:2px}
+input[type=checkbox]{accent-color:var(--blue)}
 </style>
 <header class="app-header"><div class="header-inner">
 <svg id="brand" class="app-brand" viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"></svg>
@@ -338,6 +356,7 @@ async function run(action) {
   try {
     const message = await action();
     status.textContent = message || '';
+    if (message) setTimeout(() => { if (status.textContent === message) status.textContent = ''; },7000);
   } catch (error) {
     if (error.code === 'email_not_confirmed') status.textContent = '確認メールのリンクを開いてからログインしてください。';
     else if (error.code === 'email_address_not_authorized' || /email address.*not authorized/i.test(error.message || '')) status.textContent = 'このアドレスには確認メールを送れませんでした。先生にお知らせください。';
@@ -2395,8 +2414,8 @@ function buildTestRecords(recordsParent,inputParent,notices) {
       }
       const records = new Map(rows.map(row => [row.notice_id,row]));
       for (const panel of both) panel.replaceChildren();
-      recordsPanel.append(el('p','保存した点数は先生も確認できます。点数の入力・修正は「小テスト入力」からできます。','muted'));
-      inputPanel.append(el('p','点数を入力して保存します。保存した内容は「小テスト記録」に表示されます。','muted'));
+      recordsPanel.append(el('p','保存した点数は先生も確認できます。','muted'),el('p','入力・修正は「小テスト入力」から。','muted'));
+      inputPanel.append(el('p','点数を入力して保存します。','muted'),el('p','保存すると「小テスト記録」に出ます。','muted'));
       const ordered = [...notices].sort((a,b) => testResultDate(b).localeCompare(testResultDate(a)));
       for (const notice of ordered) {
         const record = records.get(notice.id);
@@ -2436,6 +2455,9 @@ function buildTestRecords(recordsParent,inputParent,notices) {
         const maxField = input(fields,'満点','maxScore',{type:'number',value:record?.max_score,required:true});
         scoreField.min = '0';
         maxField.min = '1';
+        scoreField.inputMode = maxField.inputMode = 'numeric';
+        scoreField.placeholder = '例: 8';
+        maxField.placeholder = '例: 10';
         node.append(save);
         inputPanel.append(card);
       }
@@ -2482,7 +2504,7 @@ async function studentPage(pageToRender) {
   const testInput = el('div');
   const loadTestRecords = buildTestRecords(records,testInput,kanjiTests);
   const rooms = [
-    ['お知らせ',notices],
+    ['ホーム',notices],
     ['宿題',homeworkRoom],
     ['今日の問題',questions],
     ['目標',goals],
@@ -2514,7 +2536,7 @@ async function studentPage(pageToRender) {
     if (room === homeworkRoom) control.append(homeworkStatus);
     control.type = 'button';
     control.setAttribute('aria-controls',room.id);
-    control.onclick = () => showRoom(index);
+    control.onclick = () => { showRoom(index); window.scrollTo({top:0}); };
     navigation.append(control);
   });
   questions.append(get('daily-exam'));
