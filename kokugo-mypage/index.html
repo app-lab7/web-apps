@@ -107,7 +107,7 @@ main{padding-top:12px}
 .next-lesson .lesson-badge{display:inline-block;font-size:.8rem;background:#edf2ff;color:#263761;border-radius:5px;padding:1px 9px;margin:0 0 8px}
 .next-lesson .lesson-date{display:block;font-size:clamp(1.6rem,7vw,2.4rem);line-height:1.22;font-weight:800;letter-spacing:.01em}
 .next-lesson .lesson-time{display:block;font-size:1.11rem;font-weight:750;margin-top:3px}
-.next-lesson .lesson-placeholder{display:block;font-size:.95rem}
+.next-lesson .lesson-placeholder{display:block;font-size:.95rem;white-space:pre-line}
 .next-lesson .lesson-notice-text{color:#fff;border-color:#8a99bd;font-size:.92rem;margin-bottom:0}
 #student-room-0>h2,.room-heading{font-size:1.12rem;margin:0 0 9px}
 .student-rooms,.teacher-page .teacher-tabs{display:grid;gap:8px}
@@ -1002,7 +1002,7 @@ function mountLessonNotice(parent,fallbackStart) {
   const caption = el('span','次回授業','lesson-badge');
   const dayLine = el('time','','lesson-date');
   const clockLine = el('span','','lesson-time');
-  const placeholder = el('span','次回授業の日時は、決まり次第お知らせします。','lesson-placeholder');
+  const placeholder = el('span','次回授業の日時は、\n決まり次第お知らせします。','lesson-placeholder');
   const message = el('p','','lesson-notice-text');
   banner.append(caption,dayLine,clockLine,placeholder,message);
   parent.append(banner);
