@@ -519,7 +519,7 @@ async function render() {
   await teacherPage();
 }
 async function teacherPage() {
-  const classes = await checked(db.from('kokugo_classes').select('id,title,next_lesson_at,lesson_auto,lesson_messages,study_points,study_points_at').order('title'));
+  const classes = await checked(db.from('kokugo_classes').select('id,title,next_lesson_at,lesson_auto,lesson_messages,study_point_items,study_points_at').order('title'));
   const setup = teacherFold(app,classes.length ? '新しいクラスを作成' : 'クラスを作成',!classes.length);
   const {node,save} = form(setup.body,'クラスを作成',async values => {
     const name = values.title.trim();
