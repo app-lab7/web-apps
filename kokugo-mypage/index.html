@@ -242,6 +242,12 @@ input[type=checkbox]{accent-color:var(--blue)}
 .sp-row-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .sp-tools{display:flex;gap:6px}.sp-tools button{width:auto;min-width:44px;min-height:40px;padding:4px 10px;margin:0}
 .sp-add{width:100%;margin:0 0 12px}
+.next-lesson .lesson-notice-fold{margin-top:9px;border-top:1px solid #8a99bd}
+.next-lesson .lesson-notice-fold summary{list-style:none;display:flex;align-items:center;gap:8px;cursor:pointer;min-height:44px;font-weight:750;font-size:.95rem}
+.next-lesson .lesson-notice-fold summary::-webkit-details-marker{display:none}
+.next-lesson .lesson-notice-fold summary::before{content:'';flex:none;width:8px;height:8px;border-right:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(-45deg);transition:transform .15s}
+.next-lesson .lesson-notice-fold[open] summary::before{transform:rotate(45deg)}
+.next-lesson .lesson-notice-fold .lesson-notice-text{margin:0 0 4px;padding:0 0 0 16px;border:0;line-height:1.7;font-size:.95rem;font-weight:400}
 </style>
 <header class="app-header"><div class="header-inner">
 <svg id="brand" class="app-brand" viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"></svg>
@@ -1118,7 +1124,10 @@ function mountLessonNotice(parent,fallbackStart) {
   const clockLine = el('span','','lesson-time');
   const placeholder = el('span','次回授業の日時は、\n決まり次第お知らせします。','lesson-placeholder');
   const message = el('p','','lesson-notice-text');
-  banner.append(caption,dayLine,clockLine,placeholder,message);
+  const noteFold = el('details','','lesson-notice-fold');
+  noteFold.append(el('summary','先生からのお知らせ'),message);
+  noteFold.hidden = true;
+  banner.append(caption,dayLine,clockLine,placeholder,noteFold);
   parent.append(banner);
   let refreshAt = 0;
   let loading = false;
@@ -1137,7 +1146,7 @@ function mountLessonNotice(parent,fallbackStart) {
       clockLine.textContent = hour+':'+minute+(finish ? '–'+finish.hour+':'+finish.minute : 'から');
     }
     message.textContent = live ? slot.message || '' : '';
-    message.hidden = !message.textContent;
+    noteFold.hidden = !message.textContent;
     return live ? Date.now()+limit-current : Infinity;
   }
   draw({start:fallbackStart});
