@@ -165,7 +165,8 @@ main{padding:12px 12px 40px}
 .student-rooms button,.teacher-page .teacher-tabs button{border-radius:10px;box-shadow:0 1px 2px rgba(22,36,60,.05)}
 .student-rooms.is-dashboard{gap:10px}
 .student-rooms.is-dashboard button{min-height:64px;font-size:clamp(.9rem,4vw,1.02rem)}
-.menu-icon{width:1.5rem;height:1.5rem;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.menu-icon{width:1.5rem;height:1.5rem;flex:none;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.menu-glyph-text{width:1.5rem;height:1.5rem;border:1.8px solid currentColor;border-radius:4px;font-size:.95rem;line-height:1}
 .menu-glyph{display:flex;align-items:center;justify-content:center;color:var(--blue)}
 .teacher-page .teacher-tabs{gap:8px}
 .teacher-page .teacher-tabs button{min-height:64px;font-size:clamp(.74rem,3.4vw,.9rem);white-space:nowrap}
@@ -229,17 +230,17 @@ if (teacher) {
 }
 get('title').textContent = teacher ? '先生用画面' : '国語マイページ';
 
+/* Icons: Lucide (https://lucide.dev, ISC License) */
 const MENU_ICONS = {
-  '☷':'<circle cx="12" cy="8" r="3"/><circle cx="5.5" cy="10" r="2.2"/><circle cx="18.5" cy="10" r="2.2"/><path d="M6.5 19v-1.5A4.5 4.5 0 0 1 11 13h2a4.5 4.5 0 0 1 4.5 4.5V19M1.8 18v-1a3 3 0 0 1 3-3M22.2 18v-1a3 3 0 0 0-3-3"/>',
-  '◉':'<path d="M4 10v4h3l7 4V6L7 10H4zM17.5 9.5a4 4 0 0 1 0 5"/>',
-  '▤':'<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/>',
-  '漢':'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M12 7v4M8.5 13h7M12 13v4M9 17h6"/>',
-  '▥':'<path d="M5 19v-6M12 19V5M19 19v-9"/>',
-  '⚐':'<path d="M6 21V4M6 5h11l-2 3.5L17 12H6"/>',
-  '⌂':'<path d="M5 4.5h14M6 4.5v15M18 4.5v15M6 19.5h12M9 9h6"/>',
-  '✎':'<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19l-4 1zM14.5 6.5l3 3"/>',
-  '✐':'<path d="M4 20h16"/><path d="M6 16l1-4 8.5-8.5a2 2 0 0 1 3 3L10 15l-4 1z"/>',
-  '☑':'<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5M9 13l2.2 2.2L15.5 10.5"/>'
+  '☷':'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
+  '◉':'<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"/><path d="M8 6v8"/>',
+  '▤':'<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  '▥':'<path d="M5 21v-6"/><path d="M12 21V3"/><path d="M19 21V9"/>',
+  '⚐':'<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
+  '⌂':'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  '✎':'<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+  '✐':'<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+  '☑':'<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>'
 };
 function decorateMenuButton(control,glyph) {
   const label = el('span',control.textContent);
@@ -251,7 +252,10 @@ function decorateMenuButton(control,glyph) {
     svg.setAttribute('class','menu-icon');
     svg.innerHTML = MENU_ICONS[glyph];
     icon.append(svg);
-  } else icon.textContent = glyph;
+  } else {
+    icon.textContent = glyph;
+    icon.classList.add('menu-glyph-text');
+  }
   control.replaceChildren(icon,label);
 }
 function el(tag, value = '', className = '') {
