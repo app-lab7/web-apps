@@ -202,6 +202,20 @@ body:not(.teacher-page) .score-fields{gap:12px}
 .student-rooms:not(.is-dashboard) button:first-child span:last-of-type::after{content:'に戻る'}
 .student-rooms:not(.is-dashboard) button:first-child::before{content:'‹';font-size:1.5rem;line-height:1;color:var(--blue);margin-right:2px}
 input[type=checkbox]{accent-color:var(--blue)}
+
+/* teacher: make the auto-switch the first, most visible control of the lesson notice */
+.notice-schedule-fields{display:flex;flex-direction:column}
+.notice-schedule-fields>.auto-switch,.notice-schedule-fields>.auto-help{order:-1}
+.auto-switch{display:flex;align-items:center;gap:12px;margin:0;padding:12px 14px;border:1px solid #dcbac6;border-bottom:0;border-radius:12px 12px 0 0;background:var(--wine-soft);color:var(--wine);font-weight:750;min-height:56px}
+.auto-switch input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;position:relative;width:52px;height:30px;margin:0;border-radius:999px;border:0;background:#b9a3ab;cursor:pointer;transition:background .15s}
+.auto-switch input[type=checkbox]::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}
+.auto-switch input[type=checkbox]:checked{background:var(--wine)}
+.auto-switch input[type=checkbox]:checked::after{transform:translateX(22px)}
+.auto-switch input[type=checkbox]:disabled{opacity:.5}
+.auto-help{margin:0 0 14px;padding:9px 14px 11px;border:1px solid #dcbac6;border-top:0;border-radius:0 0 12px 12px;background:var(--wine-soft);font-size:.9rem;color:#4a2430}
+.auto-help.is-on{font-weight:650}
+.auto-help{white-space:pre-line}
+.notice-schedule-fields>.auto-switch{margin-bottom:0;font-size:1.08rem}
 </style>
 <header class="app-header"><div class="header-inner">
 <svg id="brand" class="app-brand" viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"></svg>
@@ -915,9 +929,9 @@ async function drawNextLessonEditor(current,parent) {
   const automatic = gradeThree && current.lesson_auto;
   const currentStart = automatic ? nowSlot?.starts_at : current.next_lesson_at;
   const planned = currentStart && (automatic || Date.parse(currentStart)>Date.now());
-  const label = planned ? '授業のお知らせ　'+lessonLabel(currentStart,automatic ? nowSlot?.ends_at : null)
-    : '授業のお知らせ';
-  const editor = teacherFold(parent,label,!planned).body;
+  const label = (planned ? '授業のお知らせ　'+lessonLabel(currentStart,automatic ? nowSlot?.ends_at : null)
+    : '授業のお知らせ')+(gradeThree ? (automatic ? '　［自動切替 オン］' : '　［自動切替 オフ］') : '');
+  const editor = teacherFold(parent,label,!planned || gradeThree).body;
   const {node,save} = form(editor,'お知らせを保存',async values => {
     const auto = Boolean(switchField?.checked);
     const start = field.value ? new Date(field.value+'+09:00') : null;
@@ -955,10 +969,20 @@ async function drawNextLessonEditor(current,parent) {
     }
     pick.disabled = !slots.size;
     if (!slots.size) manualLabel.textContent = timetableAvailable ? 'これからの予定はありません' : '予定表を読み込めませんでした';
-    switchField = input(dates,'コマが終わったら自動で次の予定に切り替える','lessonAuto',{type:'checkbox'});
+    switchField = input(dates,'自動切替','lessonAuto',{type:'checkbox'});
     switchField.checked = automatic;
     switchField.disabled = !timetableAvailable;
-    switchField.parentElement.classList.add('check');
+    switchField.parentElement.classList.add('check','auto-switch');
+    const autoHelp = el('p','','auto-help');
+    dates.append(autoHelp);
+    const showAutoHelp = () => {
+      autoHelp.textContent = !timetableAvailable ? '予定表を読み込めないため、自動切替は使えません。'
+        : switchField.checked ? 'オン：予定表どおりに自動で切り替わります。\n授業が終わると次の授業に変わります。'
+        : 'オフ：下の授業日時を手で入力します。';
+      autoHelp.classList.toggle('is-on',switchField.checked && timetableAvailable);
+    };
+    switchField.addEventListener('change',showAutoHelp);
+    showAutoHelp();
   }
   const field = input(dates,'授業日時','nextStart',{type:'datetime-local',value:lessonLocalValue(currentStart)});
   const message = input(node,'このコマのお知らせ（自由記述）','message',{multiline:true,max:2000});
@@ -988,7 +1012,7 @@ async function drawNextLessonEditor(current,parent) {
   showMode();
   const actions = el('div','','notice-editor-actions');
   actions.append(save);
-  if (current.next_lesson_at || automatic) actions.append(button('表示を取り下げる',async () => {
+  if (!automatic && current.next_lesson_at) actions.append(button('表示を取り下げる',async () => {
     await saveNotice(false,null,'');
     return '授業のお知らせを取り下げました。';
   },'secondary'));
