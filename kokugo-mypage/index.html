@@ -13,7 +13,7 @@ header{background:#2c436d;color:#fff;padding:24px 16px}header div,main{max-width
 main{padding:15px 12px 36px}section,article{background:white;border:1px solid #d3deeb;border-radius:14px;padding:16px;margin:0 0 14px}
 input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #8293af;border-radius:7px;font:inherit;background:white;color:inherit}label{display:block;margin-bottom:10px;font-weight:600}textarea{min-height:75px;resize:vertical}button,.button{display:inline-block;background:#2c436d;color:white;border:1px solid #2c436d;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer;margin:3px 5px 3px 0;text-decoration:none}button:disabled{opacity:.55}.secondary{background:white;color:#2c436d}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}.box{background:#edf3ff;border-radius:8px;padding:10px;margin:8px 0}.kanji{background:#fff2df}.box p,.goal{white-space:pre-wrap;overflow-wrap:anywhere}.muted{color:#435575}.status{min-height:1.6em}.qr{display:inline-block;padding:10px;background:white}.qr img,.qr canvas{display:block;max-width:100%}.check{display:flex;align-items:center;gap:8px}.check input{width:20px;height:20px}summary{cursor:pointer}a{color:#2c436d}
 
-.teacher-page header{background:#7a2e3b}.teacher-tabs{display:flex;gap:8px;border-bottom:1px solid #ddcbd1;margin:12px 0 16px}.teacher-tabs button{border:0;border-radius:8px 8px 0 0;background:transparent;color:#64303b;margin:0;padding:9px 18px}.teacher-tabs button[aria-pressed="true"]{background:#7a2e3b;color:#fff;font-weight:700}
+.teacher-page header{background:#7a2e3b}.teacher-tabs{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid #ddcbd1;margin:12px 0 16px}.teacher-tabs button{border:0;border-radius:8px 8px 0 0;background:transparent;color:#64303b;margin:0;padding:9px 12px}.teacher-tabs button[aria-pressed="true"]{background:#7a2e3b;color:#fff;font-weight:700}
 .roster-list{display:grid;gap:10px}.member-card{border:1px solid #dfd2d6;border-radius:12px;padding:12px;margin:0;background:white}.member-heading,.roster-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.member-heading h3,.roster-heading h2{margin:0}.member-heading h3{overflow-wrap:anywhere}.member-badges{display:flex;flex-wrap:wrap;gap:5px}.badge{padding:1px 8px;border-radius:999px;font-size:.82rem;font-weight:650;background:#eeeef3;color:#464257}.badge.ok{background:#e6f3ea;color:#205b3b}.badge.wait{background:#fff0d8;color:#754400}.badge.late{background:#fbe8ec;color:#862f43}
 .member-stat{margin:7px 0;color:#3d3743}.member-stat strong{color:#6d293a}.member-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}.member-actions button{margin:0;font-size:.91rem;color:#6d293a;border-color:#cbb0ba}.member-actions button[aria-expanded="true"]{background:#f5e9ed}.member-panel{margin-top:10px;border-top:1px solid #eadde2;padding-top:10px}.member-panel p{margin-bottom:7px}.member-panel p:last-child{margin-bottom:0}.member-panel input{margin-top:8px}.roster-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(125px,.5fr);gap:10px;margin:10px 0}.roster-tools label{margin:0}.roster-count{font-size:.88rem}.homework-row{padding:7px 0;border-bottom:1px solid #ede4e8}.homework-row:last-child{border-bottom:0}.homework-row p{margin:2px 0 0}.homework-row .badge{display:inline-block;margin-left:6px}
 @media(max-width:420px){.roster-tools{grid-template-columns:1fr}.member-actions button{padding:7px 9px}}
@@ -388,6 +388,8 @@ async function teacherPage() {
   const noticesView = el('div');
   const studentsTab = button('生徒一覧',() => activate('students'));
   const noticesTab = button('お知らせ',() => activate('notices'));
+  const kanjiView = el('div');
+  const kanjiTab = button('漢字小テスト',() => activate('kanji'));
   const homeworkView = el('div');
   const homeworkTab = button('宿題',() => activate('homework'));
   const scoresView = el('div');
@@ -400,6 +402,8 @@ async function teacherPage() {
     teacherTab = tab;
     studentsView.hidden = tab !== 'students';
     noticesView.hidden = tab !== 'notices';
+    kanjiView.hidden = tab !== 'kanji';
+    kanjiTab.setAttribute('aria-pressed',String(tab === 'kanji'));
     homeworkView.hidden = tab !== 'homework';
     homeworkTab.setAttribute('aria-pressed',String(tab === 'homework'));
     scoresView.hidden = tab !== 'scores';
@@ -412,8 +416,8 @@ async function teacherPage() {
     noticesTab.setAttribute('aria-pressed',String(tab === 'notices'));
     if (tab === 'students') refreshRosterProgress?.();
   }
-  tabs.append(studentsTab,noticesTab,homeworkTab,scoresTab,goalsTab);
-  app.append(tabs,studentsView,noticesView,homeworkView,scoresView,goalsView);
+  tabs.append(studentsTab,noticesTab,homeworkTab,kanjiTab,scoresTab,goalsTab);
+  app.append(tabs,studentsView,noticesView,homeworkView,kanjiView,scoresView,goalsView);
   activate(teacherTab);
 
   const roster = el('div');
@@ -436,12 +440,12 @@ async function teacherPage() {
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
 
   await drawNextLessonEditor(current,noticesView);
-  drawTeacherNoticeRoom(current,noticesView,notices,'kanji');
+  drawTeacherNoticeRoom(current,kanjiView,notices,'kanji');
   drawTeacherNoticeRoom(current,homeworkView,notices,'homework');
 }
 function drawTeacherNoticeRoom(current,parent,notices,kind) {
   const homework = kind === 'homework';
-  const tab = homework ? 'homework' : 'notices';
+  const tab = kind;
   const label = homework ? '宿題' : '漢字小テスト';
   const entry = teacherTab === tab ? draft : null;
   const editorId = kind+'-editor';
@@ -1831,6 +1835,60 @@ const gradeTwoPractice = {
     ["「連絡する方法は、電話。【あるいは】メールだ。」【 】が結ぶ前後の関係を答えなさい。","選択","電話とメールという二つの手段を示す。",["順接","逆接","添加"]]
   ]
 };
+const gradeTwoConjugationStart = '2026-12-12';
+const gradeTwoConjugation = [
+  [["「今日は急いで家に【帰ら】ない。」【 】の動詞の活用形を答えなさい。","未然形","後ろに「ない」が続くときの形です。",["連用形","終止形","連体形"]],["「この川は岸の近くでも【深い】。」【 】の形容詞の活用形を答えなさい。","終止形","文を言い切る形です。",["連体形","仮定形","未然形"]]],
+  [["「雨の日は家で本を【読む】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「その店の案内は【丁寧だ】。」【 】の形容動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["連体形","仮定形","未然形"]]],
+  [["「先生に道を【尋ね】ます。」【 】の動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["連体形","仮定形","命令形"]],["「【白い】雲がゆっくり流れている。」【 】の形容詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["未然形","連用形","終止形"]]],
+  [["「シャツを【着る】。」【 】の動詞の活用の種類を答えなさい。","上一段活用","「ない」を続けると、イ段の音の後に付きます。",["五段活用","カ行変格活用","サ行変格活用"]],["「【便利な】道具を一つ選んだ。」【 】の形容動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["未然形","連用形","終止形"]]],
+  [["「明日は早く【出る】。」【 】の動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["命令形","未然形","連用形"]],["「飲み物が【ぬるく】感じられた。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["仮定形","未然形","終止形"]]],
+  [["「夕食の前に手を【洗う】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["上一段活用","下一段活用","カ行変格活用"]],["「約束の時刻を【正確に】伝える。」【 】の形容動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["仮定形","未然形","終止形"]]],
+  [["「池に【浮かぶ】葉を見つけた。」【 】の動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]],["「料金が【安けれ】ば買いたい。」【 】の形容詞の活用形を答えなさい。","仮定形","条件を表す形です。",["連体形","未然形","連用形"]]],
+  [["「重い荷物を台に【載せる】。」【 】の動詞の活用の種類を答えなさい。","下一段活用","「ない」を続けると、エ段の音の後に付きます。",["上一段活用","五段活用","カ行変格活用"]],["「準備が【十分なら】予定どおり進めよう。」【 】の形容動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["連体形","未然形","連用形"]]],
+  [["「先に【知らせれ】ば助かる。」【 】の動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["連体形","命令形","未然形"]],["「水はもっと【冷たかろ】う。」【 】の形容詞の活用形を答えなさい。","未然形","打ち消しの「ない」や推量・意志の「う」につながる形です。",["連用形","終止形","連体形"]]],
+  [["「来週、親戚が家に【来る】。」【 】の動詞の活用の種類を答えなさい。","カ行変格活用","「こない・きます・くる」と形が変わります。",["サ行変格活用","上一段活用","下一段活用"]],["「新しい事務室は【快適だろ】う。」【 】の形容動詞の活用形を答えなさい。","未然形","打ち消しの「ない」や推量・意志の「う」につながる形です。",["連用形","終止形","連体形"]]],
+  [["「よく周囲を【見ろ】。」【 】の動詞の活用形を答えなさい。","命令形","動作を命じる形です。",["未然形","連用形","終止形"]],["「道が思ったより【険しかっ】た。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["終止形","連体形","仮定形"]]],
+  [["「毎朝、駅まで【走る】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「知らない場所だったが道順は【簡単だっ】た。」【 】の形容動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["終止形","連体形","仮定形"]]],
+  [["「窓を【閉め】ないでください。」【 】の動詞の活用形を答えなさい。","未然形","後ろに「ない」が続くときの形です。",["連用形","終止形","連体形"]],["「今年の冬は【寒い】。」【 】の形容詞の活用形を答えなさい。","終止形","文を言い切る形です。",["仮定形","未然形","連用形"]]],
+  [["「畑で育てた野菜を【食べる】。」【 】の動詞の活用の種類を答えなさい。","下一段活用","「ない」を続けると、エ段の音の後に付きます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「その方法は意外に【有効だ】。」【 】の形容動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["仮定形","未然形","連用形"]]],
+  [["「難しい問題も一人で【解い】た。」【 】の動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["連体形","仮定形","命令形"]],["「【細い】枝が風で揺れた。」【 】の形容詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]]],
+  [["「海で夕日を【見る】。」【 】の動詞の活用の種類を答えなさい。","上一段活用","「ない」を続けると、イ段の音の後に付きます。",["カ行変格活用","サ行変格活用","下一段活用"]],["「【穏やかな】声で語りかける。」【 】の形容動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]]],
+  [["「仕事のあとで休憩を【取る】。」【 】の動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["命令形","未然形","連用形"]],["「教室を【明るく】しよう。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["未然形","終止形","連体形"]]],
+  [["「係の仕事をきちんと【する】。」【 】の動詞の活用の種類を答えなさい。","サ行変格活用","「しない・します・する」と形が変わります。",["カ行変格活用","上一段活用","下一段活用"]],["「床を【平らに】ならす。」【 】の形容動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["未然形","終止形","連体形"]]],
+  [["「体育館で【練習する】人が集まる。」【 】の動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]],["「説明が【長けれ】ば要点を先に聞く。」【 】の形容詞の活用形を答えなさい。","仮定形","条件を表す形です。",["未然形","連用形","終止形"]]],
+  [["「自転車で長い坂を【上る】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「行き先が【明確なら】地図を用意できる。」【 】の形容動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["未然形","連用形","終止形"]]],
+  [["「木の実を【拾え】ば袋に入れよう。」【 】の動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["連体形","命令形","未然形"]],["「山頂はさらに【涼しかろ】う。」【 】の形容詞の活用形を答えなさい。","未然形","打ち消しの「ない」や推量・意志の「う」につながる形です。",["連用形","終止形","連体形"]]],
+  [["「雨が降って気温が【下がる】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「部屋は昼でも【静かだろ】う。」【 】の形容動詞の活用形を答えなさい。","未然形","打ち消しの「ない」や推量・意志の「う」につながる形です。",["連用形","終止形","連体形"]]],
+  [["「その箱を机の上に【置け】。」【 】の動詞の活用形を答えなさい。","命令形","動作を命じる形です。",["未然形","連用形","終止形"]],["「海がとても【美しかっ】た。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["連体形","仮定形","未然形"]]],
+  [["「階段で足を滑らせて【落ちる】。」【 】の動詞の活用の種類を答えなさい。","上一段活用","「ない」を続けると、イ段の音の後に付きます。",["五段活用","カ行変格活用","サ行変格活用"]],["「旅行中は連絡が【不便だっ】た。」【 】の形容動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["連体形","仮定形","未然形"]]],
+  [["「自転車で遠くへ【行こ】う。」【 】の動詞の活用形を答えなさい。","未然形","打ち消しの「ない」や推量・意志の「う」につながる形です。",["連用形","終止形","連体形"]],["「この川の流れは思ったより【速い】。」【 】の形容詞の活用形を答えなさい。","終止形","文を言い切る形です。",["未然形","連用形","連体形"]]],
+  [["「理由を分かりやすく【述べる】。」【 】の動詞の活用の種類を答えなさい。","下一段活用","「ない」を続けると、エ段の音の後に付きます。",["サ行変格活用","上一段活用","五段活用"]],["「説明が分かりやすく【親切だ】。」【 】の形容動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["未然形","連用形","連体形"]]],
+  [["「夕方には雨が【上がり】ます。」【 】の動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["連体形","仮定形","命令形"]],["「【新しい】ノートを開いた。」【 】の形容詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["終止形","仮定形","未然形"]]],
+  [["「雪が温かい日差しで【溶ける】。」【 】の動詞の活用の種類を答えなさい。","下一段活用","「ない」を続けると、エ段の音の後に付きます。",["上一段活用","五段活用","カ行変格活用"]],["「【大切な】約束を手帳に記す。」【 】の形容動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["終止形","仮定形","未然形"]]],
+  [["「この橋を渡って町へ【向かう】。」【 】の動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["命令形","未然形","連用形"]],["「生地を【薄く】伸ばした。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["終止形","連体形","仮定形"]]],
+  [["「封筒に宛名を【書く】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「受付で質問に【丁寧に】答えた。」【 】の形容動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["終止形","連体形","仮定形"]]],
+  [["「明日【使う】資料を机に置く。」【 】の動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]],["「坂が【緩けれ】ば自転車で上れる。」【 】の形容詞の活用形を答えなさい。","仮定形","条件を表す形です。",["未然形","連用形","終止形"]]],
+  [["「旅行の朝は早く【起きる】。」【 】の動詞の活用の種類を答えなさい。","上一段活用","「ない」を続けると、イ段の音の後に付きます。",["下一段活用","五段活用","カ行変格活用"]],["「時間が【自由なら】ゆっくり見学したい。」【 】の形容動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["未然形","連用形","終止形"]]],
+  [["「忘れ物に【気づけ】ば連絡しよう。」【 】の動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["連体形","命令形","未然形"]],["「この場所は夕方になると【暗い】。」【 】の形容詞の活用形を答えなさい。","終止形","文を言い切る形です。",["仮定形","未然形","連用形"]]],
+  [["「旅先で見た風景を【調べる】。」【 】の動詞の活用の種類を答えなさい。","下一段活用","「ない」を続けると、エ段の音の後に付きます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「古い建物だが中は【清潔だ】。」【 】の形容動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["仮定形","未然形","連用形"]]],
+  [["「迷ったら先生に【聞け】。」【 】の動詞の活用形を答えなさい。","命令形","動作を命じる形です。",["未然形","連用形","終止形"]],["「【忙しい】日でも短い休憩を取る。」【 】の形容詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]]],
+  [["「海岸で貝がらを【拾う】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["上一段活用","下一段活用","カ行変格活用"]],["「【複雑な】仕組みを図で表した。」【 】の形容動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]]],
+  [["「時計がまだ【鳴ら】ない。」【 】の動詞の活用形を答えなさい。","未然形","後ろに「ない」が続くときの形です。",["連用形","終止形","連体形"]],["「指先が【温かく】なってきた。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["未然形","終止形","連体形"]]],
+  [["「部屋の空気を入れ換えてから【寝る】。」【 】の動詞の活用の種類を答えなさい。","下一段活用","「ない」を続けると、エ段の音の後に付きます。",["上一段活用","五段活用","カ行変格活用"]],["「資料を【慎重に】扱う。」【 】の形容動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["未然形","終止形","連体形"]]],
+  [["「公園を少し【歩い】た。」【 】の動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["連体形","仮定形","命令形"]],["「声が【大きけれ】ば後ろまで聞こえる。」【 】の形容詞の活用形を答えなさい。","仮定形","条件を表す形です。",["未然形","連用形","終止形"]]],
+  [["「まだその申し出を【信じる】。」【 】の動詞の活用の種類を答えなさい。","上一段活用","「ない」を続けると、イ段の音の後に付きます。",["下一段活用","五段活用","カ行変格活用"]],["「雨の日でも道が【安全なら】見学する。」【 】の形容動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["未然形","連用形","終止形"]]],
+  [["「空を見上げて季節の変化を【感じる】。」【 】の動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["命令形","未然形","連用形"]],["「風がやんで少し【暖かっ】た。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["終止形","連体形","仮定形"]]],
+  [["「糸をはさみで【切る】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「発表の内容は【具体的だっ】た。」【 】の形容動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["終止形","連体形","仮定形"]]],
+  [["「春に【咲く】花の名前を調べた。」【 】の動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]],["「走り終えると呼吸が【苦しい】。」【 】の形容詞の活用形を答えなさい。","終止形","文を言い切る形です。",["仮定形","未然形","連用形"]]],
+  [["「遠くまで届くように声を【掛ける】。」【 】の動詞の活用の種類を答えなさい。","下一段活用","「ない」を続けると、エ段の音の後に付きます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「この問題に別の解き方は【必要だ】。」【 】の形容動詞の活用形を答えなさい。","終止形","文を言い切る形です。",["仮定形","未然形","連用形"]]],
+  [["「静かに【待て】ば電車が来る。」【 】の動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["連体形","命令形","未然形"]],["「【丸い】石を二つ選ぶ。」【 】の形容詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]]],
+  [["「弟は勢いよく風船を【割る】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["上一段活用","下一段活用","カ行変格活用"]],["「【なだらかな】道を選んで山を下った。」【 】の形容動詞の活用形を答えなさい。","連体形","後ろの名詞に続く形です。",["連用形","終止形","仮定形"]]],
+  [["「全員そろったら先に【進め】。」【 】の動詞の活用形を答えなさい。","命令形","動作を命じる形です。",["未然形","連用形","終止形"]],["「めざす場所はまだ【遠く】感じる。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["未然形","終止形","連体形"]]],
+  [["「もう一度、全員で【やり直す】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["下一段活用","カ行変格活用","サ行変格活用"]],["「荷物は【確実に】届くだろう。」【 】の形容動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["未然形","終止形","連体形"]]],
+  [["「次の本番では【失敗し】ない。」【 】の動詞の活用形を答えなさい。","未然形","後ろに「ない」が続くときの形です。",["連用形","終止形","連体形"]],["「荷物が【軽けれ】ば階段を使う。」【 】の形容詞の活用形を答えなさい。","仮定形","条件を表す形です。",["未然形","連用形","終止形"]]],
+  [["「駅前の店で友達と【会う】。」【 】の動詞の活用の種類を答えなさい。","五段活用","「ない」を続けると、ア段の音が現れます。",["カ行変格活用","サ行変格活用","上一段活用"]],["「この説明で【十分なら】次の問題へ進む。」【 】の形容動詞の活用形を答えなさい。","仮定形","条件を表す形です。",["未然形","連用形","終止形"]]],
+  [["「朝からずっと【降っ】ている。」【 】の動詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["連体形","仮定形","命令形"]],["「道の途中で見た夕日が【赤かっ】た。」【 】の形容詞の活用形を答えなさい。","連用形","後ろの動詞や、「た」「ます」などに続く形です。",["終止形","連体形","仮定形"]]]
+];
 const gradeThreePractice = {writing:dailyWriting,reading:dailyReading,grammar:dailyGrammar};
 const practiceStart = '2026-12-07';
 const gradeTwoPracticeEnd = '2027-01-31';
@@ -1839,12 +1897,17 @@ function dailySet(today) {
   const day = dayIndex(today) - dayIndex(practiceStart);
   const {writing,reading,grammar} = practiceGrade === 2 ? gradeTwoPractice : gradeThreePractice;
   const pick = (items,index) => items[((index % items.length)+items.length)%items.length];
-  return [
+  const questions = [
     {title:'漢字の書き取り',instruction:'カタカナを漢字に直しなさい。',entry:pick(writing,day)},
     {title:'漢字の読み',instruction:'【 】の読みをひらがなで答えなさい。',entry:pick(reading,day)},
     {title:'文法',entry:pick(grammar,day*2)},
     {title:'文法',entry:pick(grammar,day*2+1)}
   ];
+  if (practiceGrade === 2) {
+    const extra = gradeTwoConjugation[dayIndex(today)-dayIndex(gradeTwoConjugationStart)];
+    if (extra) questions.push(...extra.map(entry => ({title:'用言の活用',entry})));
+  }
+  return questions;
 }
 
 function dailyAnswerKey(day,index) {
