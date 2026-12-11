@@ -86,8 +86,76 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 
 .goal-overview{width:100%;min-width:350px}.goal-overview td{min-width:0;padding:6px 9px}.goal-overview th[scope=row],.goal-overview thead th:first-child{min-width:90px}.goal-overview td:nth-child(2){white-space:nowrap}.goal-overview td:last-child{text-align:left;width:100%}.goal-overview-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}.goal-overview-list li{display:flex;align-items:baseline;gap:6px;overflow-wrap:anywhere}.goal-overview-list .badge{flex:none;font-size:.76rem}.goal-overview-list .goal{margin:0;white-space:pre-wrap}.goal-overview .muted{font-size:.85rem}
 .lesson-notice-text{margin:7px 0 0;padding-top:7px;border-top:1px solid #cedbf0;white-space:pre-wrap;overflow-wrap:anywhere;font-weight:500}
+
+:root{--ink:#16243c;--blue:#293c70;--line:#d7dfeb;--surface:#fff;--bg:#f4f6fa;--wine:#70283d;--wine-soft:#f7ebf0}
+body{color:var(--ink);background:var(--bg)}
+.app-header,.teacher-page .app-header{background:#fff;color:var(--ink);padding:0;border-bottom:1px solid var(--line)}
+.app-header .header-inner{max-width:780px;display:flex;align-items:center;gap:10px;min-height:64px;padding:10px 14px}
+.app-header h1{font-size:clamp(18px,5vw,25px);line-height:1.25;margin:0}
+.app-header #audience{font-size:.72rem;color:#536278;line-height:1.35}
+.app-brand{width:38px;height:38px;border-radius:9px;flex:none}
+.app-brand-copy{flex:1;min-width:0}
+.app-header .header-tools{margin:0;flex:none}
+.app-header .student-refresh{margin:0}
+.header-tools button{margin:0;padding:6px 8px;background:none;border:0;color:var(--blue);font-size:.9rem;font-weight:700}
+.header-tools button::before{content:'↻';margin-right:4px;font-size:1.08em}
+#status:empty{display:none}
+#account{display:flex;justify-content:flex-end;margin:0 0 8px}
+#account button{margin:0;font-size:.8rem}
+main{padding-top:12px}
+.next-lesson{background:var(--blue);color:#fff;border-color:var(--blue);padding:15px 16px;font-weight:600}
+.next-lesson .lesson-badge{display:inline-block;font-size:.8rem;background:#edf2ff;color:#263761;border-radius:5px;padding:1px 9px;margin:0 0 8px}
+.next-lesson .lesson-date{display:block;font-size:clamp(1.6rem,7vw,2.4rem);line-height:1.22;font-weight:800;letter-spacing:.01em}
+.next-lesson .lesson-time{display:block;font-size:1.11rem;font-weight:750;margin-top:3px}
+.next-lesson .lesson-placeholder{display:block;font-size:.95rem}
+.next-lesson .lesson-notice-text{color:#fff;border-color:#8a99bd;font-size:.92rem;margin-bottom:0}
+#student-room-0>h2,.room-heading{font-size:1.12rem;margin:0 0 9px}
+.student-rooms,.teacher-page .teacher-tabs{display:grid;gap:8px}
+.student-rooms{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:12px}
+.student-rooms.is-dashboard{grid-template-columns:repeat(2,minmax(0,1fr));margin:0 0 14px}
+.student-rooms.is-dashboard button:last-child{grid-column:1/-1}
+.student-rooms button,.teacher-page .teacher-tabs button{
+  display:flex;min-width:0;align-items:center;justify-content:center;gap:3px;flex-direction:column;
+  background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;
+  padding:6px 3px;min-height:56px;margin:0;font-size:clamp(.72rem,3.4vw,.92rem);line-height:1.25;
+  font-weight:700;white-space:normal
+}
+.student-rooms.is-dashboard button{flex-direction:row;justify-content:flex-start;gap:7px;padding:10px 9px;min-height:60px;text-align:left}
+.student-rooms.is-dashboard button::after{content:'›';margin-left:auto;font-size:1.15rem;color:#55627a}
+.menu-glyph{font-family:system-ui,sans-serif;font-size:1.22rem;font-weight:650;line-height:1.1;color:var(--blue);flex:none}
+.student-rooms .room-status{font-size:.65rem;border-radius:5px;background:#eef1f5;color:#4a586e;padding:2px 4px;white-space:nowrap}
+.student-rooms .room-status.ok{background:#e3f2e8;color:#235d3a}
+.student-rooms button[aria-pressed="true"]{background:#e9efff;color:#1c3669;border-color:#8698bd}
+.teacher-page .teacher-tabs{grid-template-columns:repeat(3,minmax(0,1fr));border:0;margin:10px 0 14px}
+.teacher-page .teacher-tabs button[aria-pressed="true"]{background:var(--wine-soft);color:var(--wine);border-color:var(--wine)}
+.teacher-page .teacher-tabs .menu-glyph{color:var(--wine)}
+.teacher-page .class-picker-card{padding:10px 12px;margin-bottom:9px}
+.class-picker-card>label{margin-bottom:0}
+.class-picker-card>label select{margin-top:4px}
+.class-picker-card>.teacher-fold{border:0;margin:5px 0 0;background:none}
+.class-picker-card>.teacher-fold>summary{padding:4px 1px;font-size:.82rem}
+.class-picker-card>.teacher-fold>.teacher-fold-body{padding:5px 0 0}
+.roster-list{display:block;background:#fff;border:1px solid var(--line);border-radius:10px}
+.roster-list .member-card{border:0;border-bottom:1px solid #e5eaf1;border-radius:0}
+.roster-list .member-card:first-child{border-radius:10px 10px 0 0}
+.roster-list .member-card:last-child{border:0;border-radius:0 0 10px 10px}
+.member-card>summary{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;list-style:none;padding:8px 23px 8px 9px}
+.member-card>summary::-webkit-details-marker{display:none}
+.member-card>summary::after{content:'›';position:absolute;right:9px;top:7px;color:#516079;font-size:1.1rem}
+.member-card[open]>summary::after{transform:rotate(90deg)}
+.member-card .member-name{font-weight:750;min-width:50px}
+.member-progress{margin:0;gap:3px 4px}
+.member-progress .badge{font-size:.72rem;white-space:nowrap}
+#exam-countdown .countdown-grid{gap:5px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#exam-countdown .countdown-item{padding:4px 7px}
+#exam-countdown .countdown-number{font-size:1.2rem}
+@media(max-width:350px){.student-rooms .room-status{font-size:.59rem;padding-inline:2px}.student-rooms.is-dashboard button{gap:4px;padding-inline:6px}}
 </style>
-<header><div><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">生徒マイページ</h1></div></header>
+<header class="app-header"><div class="header-inner">
+<img class="app-brand" src="./classroom-icon-180.png" alt="" width="38" height="38">
+<div class="app-brand-copy"><p id="audience">中学3年生 · 国語集団授業</p><h1 id="title">国語マイページ</h1></div>
+<div class="header-tools"><button class="secondary" id="reload" hidden>更新</button><div id="student-refresh" class="student-refresh" hidden></div></div>
+</div></header>
 <main>
 <section id="exam-countdown" hidden></section>
 <p id="status" class="status" role="status" aria-live="polite"></p>
@@ -100,9 +168,8 @@ input,textarea,select{display:block;width:100%;padding:8px;border:1px solid #829
 <button>ログイン</button>
 </form>
 </section>
-<div id="account" hidden><button class="secondary" id="reload">最新の情報を表示</button><button class="secondary" id="logout">ログアウト</button></div>
+<div id="account" hidden><button class="secondary" id="logout">ログアウト</button></div>
 <section id="daily-exam" hidden></section>
-<div id="student-refresh" class="student-refresh" hidden></div>
 <div id="app"></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
@@ -128,8 +195,14 @@ if (teacher) {
   document.body.classList.add('teacher-page');
   get('audience').textContent = '国語集団授業';
 }
-get('title').textContent = teacher ? '先生用のお知らせ管理' : '生徒マイページ';
+get('title').textContent = teacher ? '先生用画面' : '国語マイページ';
 
+function decorateMenuButton(control,glyph) {
+  const label = el('span',control.textContent);
+  const icon = el('span',glyph,'menu-glyph');
+  icon.setAttribute('aria-hidden','true');
+  control.replaceChildren(icon,label);
+}
 function el(tag, value = '', className = '') {
   const node = document.createElement(tag);
   node.textContent = value;
@@ -301,6 +374,7 @@ async function render() {
   if (!teacher) return studentPage();
   get('login').hidden = Boolean(user);
   get('account').hidden = !user;
+  get('reload').hidden = !user;
   if (!user) return;
   if (!(await checked(db.rpc('kokugo_is_teacher')))) return empty('先生用のアカウントでログインしてください。');
   await teacherPage();
@@ -321,7 +395,7 @@ async function teacherPage() {
   if (!classes.length) return;
   const current = classes.find(row => row.id === selectedClass) || classes[0];
   selectedClass = current.id;
-  const controls = el('section');
+  const controls = el('section','','class-picker-card');
   app.prepend(controls);
   const classPicker = el('label','管理中のクラス');
   const select = el('select');
@@ -377,7 +451,9 @@ async function teacherPage() {
     return '「'+current.title+'」を削除しました。';
   },'secondary danger');
   actions.append(renameButton,deleteButton);
-  controls.append(actions,renamePanel);
+  const classSettings = teacherFold(controls,'クラス設定',false);
+  classSettings.body.append(actions,renamePanel,setup.fold);
+  renameButton.addEventListener('click',() => { classSettings.fold.open = true; });
   const [members,notices] = await Promise.all([
     checked(db.from('kokugo_members').select('*,kokugo_member_genders(gender)').eq('class_id',current.id).order('label')),
     checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name,homework_pdf_index,kanji_pdf_index').eq('class_id',current.id).order('lesson',{ascending:false}))
@@ -416,12 +492,16 @@ async function teacherPage() {
     noticesTab.setAttribute('aria-pressed',String(tab === 'notices'));
     if (tab === 'students') refreshRosterProgress?.();
   }
+  for (const [control,glyph] of [[studentsTab,'☷'],[noticesTab,'◉'],[homeworkTab,'▤'],[kanjiTab,'漢'],[scoresTab,'▥'],[goalsTab,'⚐']]) {
+    decorateMenuButton(control,glyph);
+  }
   tabs.append(studentsTab,noticesTab,homeworkTab,kanjiTab,scoresTab,goalsTab);
   app.append(tabs,studentsView,noticesView,homeworkView,kanjiView,scoresView,goalsView);
   activate(teacherTab);
 
   const roster = el('div');
-  const registrationCard = teacherFold(studentsView,'生徒マイページを追加',!members.length).body;
+  studentsView.append(el('h2','生徒一覧','room-heading'),roster);
+  const registrationCard = teacherFold(studentsView,'＋ 生徒を追加',!members.length).body;
   const {node:registration,save:add} = form(registrationCard,'追加する',async values => {
     const label = values.label.trim();
     if (!label) alertUser('生徒の表示名を入力してください。');
@@ -432,7 +512,6 @@ async function teacherPage() {
   });
   input(registration,'生徒の表示名','label',{max:60,required:true});
   registration.append(add);
-  studentsView.append(roster);
   if (members.length) {
     const latestHomework = notices.find(hasHomework);
     drawMembers(roster,members,current.id,latestHomework);
@@ -827,9 +906,12 @@ let refreshLessonNotice;
 function mountLessonNotice(parent,fallbackStart) {
   clearTimeout(lessonNoticeTimer);
   const banner = el('section','','next-lesson');
-  const timeLine = el('p');
+  const caption = el('span','次回授業','lesson-badge');
+  const dayLine = el('time','','lesson-date');
+  const clockLine = el('span','','lesson-time');
+  const placeholder = el('span','次回授業の日時は、決まり次第お知らせします。','lesson-placeholder');
   const message = el('p','','lesson-notice-text');
-  banner.append(timeLine,message);
+  banner.append(caption,dayLine,clockLine,placeholder,message);
   parent.append(banner);
   let refreshAt = 0;
   let loading = false;
@@ -837,8 +919,16 @@ function mountLessonNotice(parent,fallbackStart) {
     const current = Date.parse(slot.server_now) || Date.now();
     const limit = Date.parse(slot.end || slot.start);
     const live = Boolean(slot.start && limit>current);
-    timeLine.textContent = live ? '授業日時　'+lessonLabel(slot.start,slot.end)
-      : '次回授業の日時は、決まり次第お知らせします。';
+    dayLine.hidden = clockLine.hidden = !live;
+    placeholder.hidden = live;
+    if (live) {
+      const {month,day,hour,minute} = lessonParts(slot.start);
+      const weekday = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',weekday:'short'}).format(new Date(slot.start));
+      dayLine.dateTime = slot.start;
+      dayLine.textContent = Number(month)+'月'+Number(day)+'日（'+weekday+'）';
+      const finish = slot.end ? lessonParts(slot.end) : null;
+      clockLine.textContent = hour+':'+minute+(finish ? '–'+finish.hour+':'+finish.minute : 'から');
+    }
     message.textContent = live ? slot.message || '' : '';
     message.hidden = !message.textContent;
     return live ? Date.now()+limit-current : Infinity;
@@ -2302,8 +2392,13 @@ async function studentPage(pageToRender) {
   ];
   const navigation = el('nav','','student-rooms');
   navigation.setAttribute('aria-label','マイページの部屋');
+  const homeworkStatus = el('span','','room-status');
+  homeworkStatus.hidden = true;
   function showRoom(index) {
     activeStudentRoom = index;
+    navigation.classList.toggle('is-dashboard',index === 0);
+    navigation.children[0].hidden = index === 0;
+    homeworkStatus.hidden = index !== 0 || !homeworkStatus.textContent;
     rooms.forEach(([,room],roomIndex) => {
       const active = roomIndex === index;
       room.hidden = !active;
@@ -2315,13 +2410,15 @@ async function studentPage(pageToRender) {
   rooms.forEach(([label,room],index) => {
     room.id = 'student-room-'+index;
     const control = el('button',label,'secondary');
+    decorateMenuButton(control,['⌂','▤','✎','⚐','☑','▥'][index]);
+    if (room === homeworkRoom) control.append(homeworkStatus);
     control.type = 'button';
     control.setAttribute('aria-controls',room.id);
     control.onclick = () => showRoom(index);
     navigation.append(control);
   });
   questions.append(get('daily-exam'));
-  app.append(navigation,...rooms.map(([,room]) => room));
+  app.append(notices,navigation,...rooms.slice(1).map(([,room]) => room));
   showRoom(activeStudentRoom);
 
   const homework = page.notices.filter(hasHomework);
@@ -2340,6 +2437,13 @@ async function studentPage(pageToRender) {
       const pending = readDevice(pendingKey);
       const localDone = readDevice(key) === '1';
       checkbox.checked = pending !== null ? pending === '1' : notice.homework_done ?? localDone;
+      function updateHomeworkShortcut() {
+        if (notice !== homework[0]) return;
+        homeworkStatus.textContent = checkbox.checked ? '完了' : '未完了';
+        homeworkStatus.classList.toggle('ok',checkbox.checked);
+        homeworkStatus.hidden = activeStudentRoom !== 0;
+      }
+      updateHomeworkShortcut();
       if (pending !== null || (notice.homework_done == null && localDone)) {
         await shareHomework(notice.id,checkbox.checked);
       }
@@ -2352,6 +2456,7 @@ async function studentPage(pageToRender) {
             saveDevice(key,value);
             saveDevice(pendingKey,value);
           } catch (error) { checkbox.checked = !done; throw error; }
+          updateHomeworkShortcut();
           const shared = await shareHomework(notice.id,done);
           return shared ? '宿題の進捗を保存しました。' : '進捗は端末に保存しました。先生への共有は次に開いたときに再試行します。';
         });
