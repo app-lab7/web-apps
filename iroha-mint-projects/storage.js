@@ -1,4 +1,5 @@
 import { amountFields, fields, plans, safeUrl, stages } from './model.js';
+import { browserDeviceStore } from './progress-device.mjs?v=3';
 
 const database = indexedDB.open('iroha-mint-projects-v1', 1);
 const ready = new Promise((resolve, reject) => {
@@ -54,63 +55,76 @@ async function transaction(mode, operation) {
   });
 }
 
+// 案件データの保存先は Supabase(署名つきAPI)。この端末のIndexedDBは、初回の移行元としてだけ読む。
+const API = 'https://sqtgtzouaodytpkapmqn.supabase.co/functions/v1/iroha-minto-projects-v1';
+const MIGRATED = 'iroha-mint-projects:supabase-migrated-v1';
+const deviceStore = browserDeviceStore();
+let lastAt = 0;
+
+async function call(kind, fields = {}) {
+  const identity = await deviceStore.get().catch(() => null);
+  if (!identity?.privateKey) throw new Error('この端末は未登録です。「進捗共有」から端末を登録してください。');
+  lastAt = Math.max(Date.now(), lastAt + 1);
+  const body = JSON.stringify({ v: 1, kind, at: lastAt, ...fields });
+  const raw = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, identity.privateKey, new TextEncoder().encode(body)));
+  const sig = btoa(String.fromCharCode(...raw)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  let response;
+  try {
+    response = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ body, sig }), credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(20000) });
+  } catch {
+    throw new Error('サーバーに接続できませんでした。通信を確認してもう一度お試しください。');
+  }
+  if (response.status === 409) throw new Error(staleText);
+  if (response.status === 401 || response.status === 403) throw new Error('この端末はまだ登録されていません。');
+  if (!response.ok) throw new Error('サーバーの処理に失敗しました。時間をおいてもう一度お試しください。');
+  return response.json();
+}
+
+function legacyList() {
+  return transaction('readonly', (store, finish) => {
+    const request = store.getAll();
+    request.onsuccess = () => finish(request.result);
+  });
+}
+
+// この端末に昔の案件が残っていれば、サーバーへ一度だけ移す(同じIDは上書きしない)。端末側は消さない。
+async function migrateOnce() {
+  try { if (localStorage.getItem(MIGRATED)) return; } catch { return; }
+  let rows;
+  try { rows = await legacyList(); } catch { return; }
+  if (rows.length) {
+    for (let i = 0; i < rows.length; i += 100) await call('restore', { rows: rows.slice(i, i + 100) });
+  }
+  try { localStorage.setItem(MIGRATED, new Date().toISOString()); } catch {}
+}
+
 export const projectStore = {
-  list() {
-    return transaction('readonly', (store, finish) => {
-      const request = store.getAll();
-      request.onsuccess = () => finish(request.result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
-    });
+  async list() {
+    await migrateOnce();
+    const result = await call('list');
+    return (result.records || []).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   },
-  save(input, id) {
+  async save(input, id) {
     const record = normalize(input);
-    const current = { ...record, id: id || crypto.randomUUID(), updatedAt: new Date().toISOString() };
-    return transaction('readwrite', (store, finish, abort) => {
-      if (!id) {
-        store.add(current);
-        finish(current);
-        return;
-      }
-      const read = store.get(id);
-      read.onsuccess = () => {
-        if (read.result?.updatedAt !== input.updatedAt) return abort(new Error(staleText));
-        store.put(current);
-        finish(current);
-      };
-    });
+    const result = await call('put', { id: id || null, expect: id ? input.updatedAt : null, record });
+    return result.record;
   },
-  remove(id, updatedAt) {
-    return transaction('readwrite', (store, finish, abort) => {
-      const read = store.get(id);
-      read.onsuccess = () => {
-        if (read.result?.updatedAt !== updatedAt) return abort(new Error(staleText));
-        store.delete(id);
-        finish();
-      };
-    });
+  async remove(id, updatedAt) {
+    await call('remove', { id, expect: updatedAt });
   },
-  restore(backup) {
+  async restore(backup) {
     if (backup?.version !== 1 || !Array.isArray(backup.records)) throw new Error('バックアップの形式が異なります。');
-    const records = new Map();
+    const rows = [];
     for (const entry of backup.records) {
       const record = normalize(entry);
       if (typeof entry.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(entry.id) ||
           typeof entry.updatedAt !== 'string' || Number.isNaN(Date.parse(entry.updatedAt))) {
         throw new Error('バックアップ内の案件情報が破損しています。');
       }
-      records.set(entry.id, { ...record, id: entry.id, updatedAt: new Date(entry.updatedAt).toISOString() });
+      rows.push({ ...record, id: entry.id, updatedAt: new Date(entry.updatedAt).toISOString() });
     }
-    return transaction('readwrite', (store, finish) => {
-      const all = store.getAllKeys();
-      all.onsuccess = () => {
-        const current = new Set(all.result);
-        let added = 0;
-        for (const [id, record] of records) {
-          if (current.has(id)) continue;
-          store.add(record);
-          added += 1;
-        }
-        finish(added);
-      };
-    });
+    let added = 0;
+    for (let i = 0; i < rows.length; i += 100) added += (await call('restore', { rows: rows.slice(i, i + 100) })).added;
+    return added;
   },
 };
