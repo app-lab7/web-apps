@@ -250,6 +250,13 @@ input[type=checkbox]{accent-color:var(--blue)}
 .next-lesson .lesson-notice-fold summary::before{content:'';flex:none;width:8px;height:8px;border-right:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(-45deg);transition:transform .15s}
 .next-lesson .lesson-notice-fold[open] summary::before{transform:rotate(45deg)}
 .next-lesson .lesson-notice-fold .lesson-notice-text{margin:0 0 4px;padding:0 0 0 16px;border:0;line-height:1.7;font-size:.95rem;font-weight:400}
+.upcoming-lessons{display:grid;gap:8px}
+.upcoming-lesson{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:0;border:1px solid var(--line);border-radius:10px;background:white}
+.upcoming-lesson:first-child{border-color:var(--blue);background:#edf2ff}
+.upcoming-lesson-date{font-weight:750;font-size:1rem;min-width:0;flex:1}
+.upcoming-lesson-time{display:block;font-weight:800;font-size:1.12rem;color:var(--blue);font-variant-numeric:tabular-nums}
+.upcoming-lesson-detail{font-size:.78rem;color:#536278;white-space:nowrap}
+@media(max-width:360px){.upcoming-lesson{gap:6px;padding:10px}.upcoming-lesson-detail{font-size:.72rem}}
 </style>
 <header class="app-header"><div class="header-inner">
 <svg id="brand" class="app-brand" viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"></svg>
@@ -316,6 +323,7 @@ const FILL_BY_GLYPH = {'▤':'note','✎':'study','☑':'exam','✐':'pen'};
 }
 /* Icons: Lucide (https://lucide.dev, ISC License) */
 const MENU_ICONS = {
+  '▦':'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h2m4 0h2m-8 3h2"/>',
   '☷':'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/>',
   '◉':'<path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14"/><path d="M8 6v8"/>',
   '▤':'<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
@@ -1172,6 +1180,49 @@ function mountLessonNotice(parent,fallbackStart) {
   }
   refreshLessonNotice = () => { if (Date.now()>=refreshAt) load(); };
   load();
+}
+function buildUpcomingLessons(parent) {
+  parent.append(el('h2','今後の予定'));
+  const list = el('div','','upcoming-lessons');
+  list.setAttribute('aria-live','polite');
+  parent.append(list);
+  let loading = false;
+  async function load() {
+    if (loading) return;
+    loading = true;
+    list.replaceChildren(el('p','予定を読み込み中…','muted'));
+    try {
+      const data = await checked(db.rpc('kokugo_read_lesson_notice',{p_member:studentPageKey}));
+      if (!data || !Array.isArray(data.upcoming)) throw Error('予定を取得できません');
+      const now = Date.parse(data.server_now) || Date.now();
+      const slots = data.upcoming
+        .filter(slot => slot.start && Date.parse(slot.end || slot.start)>now)
+        .sort((a,b) => Date.parse(a.start)-Date.parse(b.start));
+      list.replaceChildren();
+      if (!slots.length) {
+        list.append(el('p','今後の授業予定はまだ登録されていません。','muted'));
+        return;
+      }
+      let previousYear = null;
+      for (const slot of slots) {
+        const {year,month,day,hour,minute} = lessonParts(slot.start);
+        const weekday = new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',weekday:'short'}).format(new Date(slot.start));
+        const finish = slot.end ? lessonParts(slot.end) : null;
+        const row = el('article','','upcoming-lesson');
+        const main = el('div','','upcoming-lesson-date');
+        const date = el('time',(previousYear !== year ? year+'年 ' : '')+Number(month)+'月'+Number(day)+'日（'+weekday+'）');
+        date.dateTime = slot.start;
+        main.append(date,el('span',hour+':'+minute+(finish ? ' 〜 '+finish.hour+':'+finish.minute : ' 〜 終了時刻未登録'),'upcoming-lesson-time'));
+        row.append(main);
+        if (slot.units != null) row.append(el('span',slot.units+'コマ','upcoming-lesson-detail'));
+        list.append(row);
+        previousYear = year;
+      }
+    } catch {
+      list.replaceChildren(el('p','予定を取得できませんでした。','muted'),button('再試行',load,'secondary'));
+    } finally { loading = false; }
+  }
+  return load;
 }
 function mountStudyPoints(parent) {
   const heading = el('h2','勉強ポイント','sp-heading');
@@ -2696,6 +2747,8 @@ async function studentPage(pageToRender) {
   const kanjiTests = page.notices.filter(hasKanjiTest);
   const testInput = el('div');
   const loadTestRecords = buildTestRecords(records,testInput,kanjiTests);
+  const scheduleRoom = el('div');
+  const loadUpcomingLessons = buildUpcomingLessons(scheduleRoom);
   const rooms = [
     ['ホーム',notices],
     ['宿題',homeworkRoom],
@@ -2703,7 +2756,8 @@ async function studentPage(pageToRender) {
     ['目標',goals],
     ['テスト確認',tests],
     ['小テスト記録',records],
-    ['小テスト入力',testInput]
+    ['小テスト入力',testInput],
+    ['予定一覧',scheduleRoom]
   ];
   const navigation = el('nav','','student-rooms');
   navigation.setAttribute('aria-label','マイページの部屋');
@@ -2719,13 +2773,14 @@ async function studentPage(pageToRender) {
       room.hidden = !active;
       navigation.children[roomIndex].setAttribute('aria-pressed',String(active));
       if (active && room === goals) loadGoals();
+      if (active && room === scheduleRoom) loadUpcomingLessons();
       if (active && (room === records || room === testInput)) loadTestRecords();
     });
   }
   rooms.forEach(([label,room],index) => {
     room.id = 'student-room-'+index;
     const control = el('button',label,'secondary');
-    decorateMenuButton(control,['⌂','▤','✎','⚐','☑','▥','✐'][index]);
+    decorateMenuButton(control,['⌂','▤','✎','⚐','☑','▥','✐','▦'][index]);
     if (room === homeworkRoom) control.append(homeworkStatus);
     control.type = 'button';
     control.setAttribute('aria-controls',room.id);
