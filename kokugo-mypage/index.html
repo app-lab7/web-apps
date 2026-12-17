@@ -257,6 +257,17 @@ input[type=checkbox]{accent-color:var(--blue)}
 .upcoming-lesson-time{display:block;font-weight:800;font-size:1.12rem;color:var(--blue);font-variant-numeric:tabular-nums}
 .upcoming-lesson-detail{font-size:.78rem;color:#536278;white-space:nowrap}
 @media(max-width:360px){.upcoming-lesson{gap:6px;padding:10px}.upcoming-lesson-detail{font-size:.72rem}}
+.teacher-notice-history{display:grid;gap:8px}
+.teacher-notice-item{border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px 12px}
+.teacher-notice-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.teacher-notice-date{font-weight:750;color:var(--ink)}
+.teacher-notice-actions{display:flex;gap:6px;flex-wrap:wrap}
+.teacher-notice-actions button{min-height:42px;margin:0;padding:6px 10px;font-size:.88rem}
+.teacher-notice-actions .danger{color:#a6273d;border-color:#d99ba5;background:#fff5f6;font-weight:750}
+.teacher-notice-preview{font-size:.85rem;color:#536278;margin:5px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.teacher-notice-detail{margin-top:6px}
+.teacher-notice-detail summary{font-size:.84rem;color:var(--wine);padding:4px 0}
+.teacher-notice-detail article{margin:5px 0 0;padding:8px}
 </style>
 <header class="app-header"><div class="header-inner">
 <svg id="brand" class="app-brand" viewBox="0 0 512 512" width="34" height="34" aria-hidden="true"></svg>
@@ -605,7 +616,7 @@ async function teacherPage() {
   renameButton.addEventListener('click',() => { classSettings.fold.open = true; });
   const [members,notices] = await Promise.all([
     checked(db.from('kokugo_members').select('*,kokugo_member_genders(gender)').eq('class_id',current.id).order('label')),
-    checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name,homework_pdf_index,kanji_pdf_index').eq('class_id',current.id).order('lesson',{ascending:false}))
+    checked(db.from('kokugo_notices').select('id,lesson,due,test,homework,kanji,kanji_pdf_name,homework_pdf_index,kanji_pdf_index,homework_hidden,kanji_hidden').eq('class_id',current.id).order('lesson',{ascending:false}))
   ]);
   const tabs = el('nav','','teacher-tabs');
   tabs.setAttribute('aria-label','先生用画面');
@@ -662,7 +673,7 @@ async function teacherPage() {
   input(registration,'生徒の表示名','label',{max:60,required:true});
   registration.append(add);
   if (members.length) {
-    const latestHomework = notices.find(hasHomework);
+    const latestHomework = notices.find(notice => hasHomework(notice) && !notice.homework_hidden);
     drawMembers(roster,members,current.id,latestHomework);
   }
   else roster.append(el('p','まだ生徒がいません。上の欄から追加してください。','muted'));
@@ -676,24 +687,51 @@ function drawTeacherNoticeRoom(current,parent,notices,kind) {
   const homework = kind === 'homework';
   const tab = kind;
   const label = homework ? '宿題' : '漢字小テスト';
+  const hiddenKey = homework ? 'homework_hidden' : 'kanji_hidden';
   const entry = teacherTab === tab ? draft : null;
   const editorId = kind+'-editor';
   drawNoticeEditor(current,parent,kind,entry,editorId);
-  const published = notices.filter(homework ? hasHomework : hasKanjiTest);
+  const all = notices.filter(homework ? hasHomework : hasKanjiTest);
+  const published = all.filter(notice => !notice[hiddenKey]);
+  const hidden = all.filter(notice => notice[hiddenKey]);
   const history = teacherFold(parent,'公開中の'+label+' · '+published.length+'件',!entry).body;
-  for (const notice of published) {
-    const saved = teacherFold(history,dateText(notice.lesson)+' の授業');
-    const card = noticeCard(notice,kind);
-    card.querySelector('h3').remove();
-    card.append(button(label+'を編集',async () => {
+  history.classList.add('teacher-notice-history');
+  function drawItem(container,notice,isHidden) {
+    const item = el('div','','teacher-notice-item');
+    const bar = el('div','','teacher-notice-bar');
+    const date = el('strong',dateText(notice.lesson)+' の授業','teacher-notice-date');
+    const actions = el('div','','teacher-notice-actions');
+    if (!isHidden) actions.append(button('編集',async () => {
       teacherTab = tab;
       draft = notice;
       await render();
       get(editorId).scrollIntoView({block:'start'});
     },'secondary'));
-    saved.body.append(card);
+    actions.append(button(isHidden ? '再公開' : '削除',async () => {
+      if (!isHidden && !window.confirm(dateText(notice.lesson)+'の'+label+'のお知らせを生徒画面から削除しますか？\\n点数や進捗は残ります。削除済み一覧から再公開できます。')) return;
+      await checked(db.from('kokugo_notices').update({[hiddenKey]:!isHidden}).eq('id',notice.id).eq('class_id',current.id).select('id').single());
+      draft = null;
+      await render();
+      return isHidden ? label+'のお知らせを再公開しました。' : label+'のお知らせを生徒画面から削除しました。';
+    },isHidden ? 'secondary' : 'secondary danger'));
+    bar.append(date,actions);
+    item.append(bar);
+    const preview = notice[kind]?.trim() || (homework ? '宿題PDF' : '漢字テストPDF');
+    item.append(el('p',preview,'teacher-notice-preview'));
+    const detail = el('details','','teacher-notice-detail');
+    detail.append(el('summary','内容・添付PDFを確認'));
+    const card = noticeCard(notice,kind);
+    card.querySelector('h3').remove();
+    detail.append(card);
+    item.append(detail);
+    container.append(item);
   }
+  for (const notice of published) drawItem(history,notice,false);
   if (!published.length) history.append(el('p','公開中の'+label+'はありません。','muted'));
+  const archive = teacherFold(parent,'削除済み · '+hidden.length+'件',false).body;
+  archive.classList.add('teacher-notice-history');
+  for (const notice of hidden) drawItem(archive,notice,true);
+  if (!hidden.length) archive.append(el('p','削除済みの'+label+'はありません。','muted'));
 }
 function isPracticeMember(member) {
   return member.label.normalize('NFKC').includes('テスト');
@@ -2657,6 +2695,7 @@ function buildTestRecords(recordsParent,inputParent,notices) {
       const ordered = [...notices].sort((a,b) => testResultDate(b).localeCompare(testResultDate(a)));
       for (const notice of ordered) {
         const record = records.get(notice.id);
+        if (notice.kanji_hidden && !record) continue;
         const title = testResultLabel(notice);
         const heading = dateText(testResultDate(notice))+' の漢字小テスト';
         const resultText = r => r ? '記録済み　'+r.score+'点 / '+r.max_score+'点' : '点数未入力';
@@ -2670,7 +2709,9 @@ function buildTestRecords(recordsParent,inputParent,notices) {
         statNodes.set(notice.id,statNode);
         viewCard.append(statNode);
         drawStats(notice.id);
+        if (notice.kanji_hidden) viewCard.append(el('p','お知らせ公開終了','muted'));
         recordsPanel.append(viewCard);
+        if (notice.kanji_hidden) continue;
 
         const card = el('section','','score-entry');
         card.append(el('h3',heading));
@@ -2705,6 +2746,8 @@ function buildTestRecords(recordsParent,inputParent,notices) {
         node.append(save);
         inputPanel.append(card);
       }
+      if (!notices.some(notice => !notice.kanji_hidden)) inputPanel.append(el('p','入力できる公開中の小テストはありません。','muted'));
+      if (!ordered.some(notice => !notice.kanji_hidden || records.has(notice.id))) recordsPanel.append(el('p','保存された小テスト記録はありません。','muted'));
       loaded = true;
     } catch {
       for (const panel of both) panel.replaceChildren(el('p','小テスト記録を取得できませんでした。','muted'),button('再試行',load,'secondary'));
@@ -2746,7 +2789,7 @@ async function studentPage(pageToRender) {
   const records = el('div');
   const kanjiTests = page.notices.filter(hasKanjiTest);
   const testInput = el('div');
-  const loadTestRecords = buildTestRecords(records,testInput,kanjiTests);
+  const loadTestRecords = buildTestRecords(records,testInput,page.notices.filter(notice => hasKanjiTest(notice) || notice.kanji_hidden));
   const scheduleRoom = el('div');
   const loadUpcomingLessons = buildUpcomingLessons(scheduleRoom);
   const rooms = [
