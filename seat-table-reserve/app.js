@@ -1651,12 +1651,12 @@ return String(raw || "")
 }
 function parseEwebSubject(raw){
 const s = normalizeEwebSubjectText(raw);
-const m = s.match(/^(講|通|振替|振)\s*[<\(\[【]([^>\)\]】]+)[>\)\]】]$/);
+const m = s.match(/^(冬期講習|夏期講習|春期講習|講習|講|通|振替|振)\s*[<\(\[【]([^>\)\]】]+)[>\)\]】]$/);
 if(!m) return {subject: s, status: "normal"};
 const kind = m[1], code = m[2].replace(/\s+/g, "");
 const subject = EWEB_SUBJECT_ABBR[code] || code;
 let status = "normal";
-if(kind === "講") status = "course";
+if(kind === "講" || kind.endsWith("講習")) status = "course";
 else if(kind === "振" || kind === "振替") status = "transfer";
 return {subject, status};
 }
@@ -1717,8 +1717,10 @@ return false;
 function ewebScheduleKind(it){
 if(!it) return "";
 const raw = it.raw || {};
-if(it.flags && it.flags.length) return "transfer";
 const subj = normalizeEwebSubjectText(ewebItemSubject(it));
+// 科目で明示された講習は、付随する振替フラグより優先する。
+if(parseEwebSubject(subj).status === "course") return "";
+if(it.flags && it.flags.length) return "transfer";
 if(/振替/.test(subj) || /^振\s*[<(【\[]/.test(subj)) return "transfer";
 const keys = Object.keys(raw);
 for(let i = 0; i < keys.length; i++){
@@ -1789,7 +1791,7 @@ return {
 student: normalizeName(it.student_name || ""),
 subject: parsed.subject,
 grade: it.grade || it.student_grade || "",
-status: kind === "transfer" ? "transfer" : parsed.status
+status: parsed.status === "course" ? "course" : (kind === "transfer" ? "transfer" : parsed.status)
 };
 }
 function ewebItemSubject(it){
@@ -1818,7 +1820,7 @@ return ewebPs1Texts(koma, it).some(t=> EWEB_PS1_RE.test(t));
 function isEwebSoloItem(it, koma){
 const rawSubj = ewebItemSubject(it);
 const s = normalizeEwebSubjectText(rawSubj);
-if(/^講\s*[<(【\[]/.test(s)) return false;
+if(parseEwebSubject(s).status === "course") return false;
 if(isEwebSoloSubject(rawSubj)) return true;
 if(isEwebPairSubject(rawSubj)) return false;
 return looksLikeEwebPs1(koma, it);
@@ -4194,6 +4196,8 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
       var loose = looseBlockKey(rawTime);
       if (!kind && loose && loose !== timeKey && loose !== legacy) kind = m[name + "@" + loose];
       if (!kind) continue;
+      /* 講習を古い振替照合データで上書きしない。手動修正も維持する。 */
+      if (kind === "transfer" && cell.classList.contains("status-course")) continue;
       /* 取込時に既に振替が付いている席は、トグルで消さない。 */
       if (kind === "transfer" && cell.classList.contains("status-transfer")) continue;
       if (kind === "absent" && cell.classList.contains("status-absent")) continue;
