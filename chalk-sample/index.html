@@ -18,6 +18,7 @@ header b{color:#fff;font-size:14px}
    radial-gradient(ellipse at 78% 70%,rgba(255,255,255,.05),transparent 50%),
    #2c453b}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#ov{z-index:2}
 .hint{position:absolute;left:0;right:0;top:44%;text-align:center;color:rgba(255,255,255,.28);font-weight:900;font-size:20px;pointer-events:none;transition:opacity .4s}
 .tools{padding:8px 10px calc(10px + env(safe-area-inset-bottom));display:grid;gap:8px}
 .row{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
@@ -33,6 +34,7 @@ input[type=range]{width:110px;accent-color:#bfe0d0}
 <header><b>チョークで描く 質感サンプル</b><br>指やペンで、ボードに自由に描いてみてください(試作用)</header>
 <div class="board" id="board">
   <canvas id="cv"></canvas>
+  <canvas id="ov" style="pointer-events:none"></canvas>
   <div class="hint" id="hint">ここに描いてみてね</div>
 </div>
 <div class="tools">
@@ -42,23 +44,28 @@ input[type=range]{width:110px;accent-color:#bfe0d0}
     <label>ざらざら <input id="rough" type="range" min="0" max="100" value="60"></label>
   </div>
   <div class="row">
+    <button class="btn" id="bUndo" type="button">↩ ひとつ前に戻る</button>
+  </div>
+  <div class="row">
     <button class="btn on" id="bChalk" type="button">チョーク</button>
     <button class="btn" id="bErase" type="button">消しゴム</button>
+    <button class="btn" id="bSel" type="button">選んで動かす</button>
     <button class="btn" id="bClear" type="button">全部消す</button>
   </div>
 </div>
 <script>
 (function(){
   var cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+  var ov=document.getElementById('ov'),octx=ov.getContext('2d');
   var board=document.getElementById('board'),hint=document.getElementById('hint');
   var colors=['#f4f4ee','#ffc2d4','#9fd8de','#fef2ba','#b7b3f2','#a9e6b2'];
-  var cur=colors[0],erase=false,drawing=false,last=null,dpr=1;
+  var cur=colors[0],erase=false,drawing=false,last=null,dpr=1,selMode=false;
   function fit(){
     var r=board.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,2);
     var old=document.createElement('canvas');old.width=cv.width;old.height=cv.height;
     if(cv.width)old.getContext('2d').drawImage(cv,0,0);
     cv.width=Math.round(r.width-16)*dpr;cv.height=Math.round(r.height-16)*dpr;
-    cv.style.width='';cv.style.height='';
+    cv.style.width='';cv.style.height='';ov.width=cv.width;ov.height=cv.height;
     ctx.setTransform(1,0,0,1,0,0);
     if(old.width)ctx.drawImage(old,0,0);
   }
@@ -73,10 +80,72 @@ input[type=range]{width:110px;accent-color:#bfe0d0}
     sws.appendChild(b);
   });
   var bC=document.getElementById('bChalk'),bE=document.getElementById('bErase');
-  function setMode(){bC.classList.toggle('on',!erase);bE.classList.toggle('on',erase)}
-  bC.addEventListener('click',function(){erase=false;setMode()});
-  bE.addEventListener('click',function(){erase=true;setMode()});
-  document.getElementById('bClear').addEventListener('click',function(){ctx.clearRect(0,0,cv.width,cv.height)});
+  var bS=document.getElementById('bSel');
+  function setMode(){commit();bC.classList.toggle('on',!erase&&!selMode);bE.classList.toggle('on',erase&&!selMode);bS.classList.toggle('on',selMode)}
+  bC.addEventListener('click',function(){erase=false;selMode=false;setMode()});
+  bE.addEventListener('click',function(){erase=true;selMode=false;setMode()});
+  bS.addEventListener('click',function(){selMode=true;setMode()});
+  document.getElementById('bClear').addEventListener('click',function(){commit();push();ctx.clearRect(0,0,cv.width,cv.height)});
+
+  /* ---- undo ---- */
+  var undoStack=[];
+  function push(){
+    try{undoStack.push(ctx.getImageData(0,0,cv.width,cv.height))}catch(x){return}
+    if(undoStack.length>15)undoStack.shift();
+  }
+  function undo(){
+    if(sel){octx.clearRect(0,0,ov.width,ov.height);sel=null;sdrag=null}
+    var im=undoStack.pop();if(!im)return;
+    if(im.width===cv.width&&im.height===cv.height)ctx.putImageData(im,0,0);
+  }
+  document.getElementById('bUndo').addEventListener('click',undo);
+  window.addEventListener('keydown',function(e){
+    if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&(e.key==='z'||e.key==='Z')){e.preventDefault();undo()}
+  });
+
+  /* ---- select & move ---- */
+  var sel=null,sdrag=null; /* sel:{x,y,w,h,img,ox,oy} */
+  function drawOv(rect){
+    octx.clearRect(0,0,ov.width,ov.height);
+    if(sel){octx.drawImage(sel.img,sel.x+sel.ox,sel.y+sel.oy)}
+    var r=rect||(sel&&{x:sel.x+sel.ox,y:sel.y+sel.oy,w:sel.w,h:sel.h});
+    if(r){octx.save();octx.setLineDash([8*dpr,6*dpr]);octx.lineWidth=2*dpr;octx.strokeStyle='rgba(255,255,255,.85)';octx.strokeRect(r.x,r.y,r.w,r.h);octx.restore()}
+  }
+  function commit(){
+    if(!sel)return;
+    ctx.drawImage(sel.img,sel.x+sel.ox,sel.y+sel.oy);
+    sel=null;sdrag=null;octx.clearRect(0,0,ov.width,ov.height);
+  }
+  function selDown(e){
+    var p=pos(e);
+    if(sel&&p.x>=sel.x+sel.ox&&p.x<=sel.x+sel.ox+sel.w&&p.y>=sel.y+sel.oy&&p.y<=sel.y+sel.oy+sel.h){
+      sdrag={mode:'move',sx:p.x,sy:p.y,ox:sel.ox,oy:sel.oy};return;
+    }
+    commit();
+    sdrag={mode:'rect',sx:p.x,sy:p.y,x:p.x,y:p.y,w:0,h:0};
+  }
+  function selMove(e){
+    if(!sdrag)return;var p=pos(e);
+    if(sdrag.mode==='move'){sel.ox=sdrag.ox+p.x-sdrag.sx;sel.oy=sdrag.oy+p.y-sdrag.sy;drawOv()}
+    else{
+      sdrag.x=Math.min(sdrag.sx,p.x);sdrag.y=Math.min(sdrag.sy,p.y);
+      sdrag.w=Math.abs(p.x-sdrag.sx);sdrag.h=Math.abs(p.y-sdrag.sy);drawOv(sdrag);
+    }
+  }
+  function selUp(){
+    if(!sdrag)return;
+    if(sdrag.mode==='rect'){
+      var d=sdrag;sdrag=null;
+      var x=Math.max(0,Math.round(d.x)),y=Math.max(0,Math.round(d.y));
+      var w=Math.min(cv.width-x,Math.round(d.w)),h=Math.min(cv.height-y,Math.round(d.h));
+      if(w<12||h<12){octx.clearRect(0,0,ov.width,ov.height);return}
+      push();
+      var t=document.createElement('canvas');t.width=w;t.height=h;
+      t.getContext('2d').drawImage(cv,x,y,w,h,0,0,w,h);
+      ctx.clearRect(x,y,w,h);
+      sel={x:x,y:y,w:w,h:h,img:t,ox:0,oy:0};drawOv();
+    }else sdrag=null;
+  }
 
   function pos(e){var r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*dpr,y:(e.clientY-r.top)*dpr,p:(e.pointerType==='pen'&&e.pressure>0)?e.pressure:0.7}}
   function rnd(a,b){return a+Math.random()*(b-a)}
@@ -122,14 +191,17 @@ input[type=range]{width:110px;accent-color:#bfe0d0}
   }
   cv.addEventListener('pointerdown',function(e){
     e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(x){}
-    drawing=true;last=pos(e);stamp(last.x,last.y,last.p);hint.style.opacity=0;
+    hint.style.opacity=0;
+    if(selMode){selDown(e);return}
+    push();drawing=true;last=pos(e);stamp(last.x,last.y,last.p);hint.style.opacity=0;
   });
   cv.addEventListener('pointermove',function(e){
+    if(selMode){e.preventDefault();selMove(e);return}
     if(!drawing)return;e.preventDefault();
     var evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
     (evs.length?evs:[e]).forEach(function(ev){var p=pos(ev);line(last,p);last=p});
   });
-  function up(){drawing=false;last=null}
+  function up(){if(selMode)selUp();drawing=false;last=null}
   cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('pointerleave',up);
 })();
 </script>
