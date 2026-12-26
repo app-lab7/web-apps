@@ -11,6 +11,14 @@ body.locked header,body.locked main,.gate[hidden]{display:none}
 .average-table th,.average-table td{padding:7px 5px;border-bottom:1px solid #d9e3ed;white-space:nowrap}
 .average-table thead{background:#eef4f9}
 
+
+header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.roster-link{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;padding:8px 12px;min-height:44px;border:1px solid #ffffff63;border-radius:10px;color:white;text-decoration:none;font-size:14px;font-weight:700;background:#ffffff0d;line-height:1.25}
+.roster-link svg{width:17px;height:17px}
+.roster-link span{display:grid;gap:2px}
+.roster-link em{font-size:10px;font-weight:500;font-style:normal;color:#d5e9ff}
+.roster-link:hover,.roster-link:focus-visible{background:#ffffff22;outline:2px solid white;outline-offset:2px}
+@media(max-width:420px){header{padding:12px}header small{font-size:11px}.roster-link{padding:7px 9px;gap:5px}}
 </style></head><body class="locked">
 <div id="gate" class="gate">
   <form id="gateForm" class="gate-card">
@@ -22,7 +30,13 @@ body.locked header,body.locked main,.gate[hidden]{display:none}
     <p id="gateError" class="gate-error" role="alert"></p>
   </form>
 </div>
-<header><b>Score Input</b><small>大府柊山校　中学生テスト成績入力</small></header><main><div class="card"><div class="grid"><div><label>年度</label><select id="year"></select></div><div><label>テスト</label><select id="test"><option value="">読み込み中…</option></select></div><div><label>学年</label><select id="grade"><option value="">学年を選択</option></select></div><div><label>生徒</label><select id="student"><option value="">生徒を選択</option></select></div></div></div><details class="card average-card" id="class-average-panel">
+<header>
+  <div><b>Score Input</b><small>大府柊山校　中学生テスト成績入力</small></div>
+  <a class="roster-link" href="https://script.google.com/macros/s/AKfycbw0Qr8H552D3KZgyr9ge09yvQ8w6NNDa9MREHvmvjCQ7ikFI7R1lkvmVonbV-l3Sz1jaQ/exec?view=roster" target="_blank" rel="noopener noreferrer" aria-label="生徒管理（管理者専用・別タブで開く）" title="管理者のGoogleアカウントで開く">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 15v2"/></svg>
+    <span>生徒管理<em>管理者専用</em></span>
+  </a>
+</header><main><div class="card"><div class="grid"><div><label>年度</label><select id="year"></select></div><div><label>テスト</label><select id="test"><option value="">読み込み中…</option></select></div><div><label>学年</label><select id="grade"><option value="">学年を選択</option></select></div><div><label>生徒</label><select id="student"><option value="">生徒を選択</option></select></div></div></div><details class="card average-card" id="class-average-panel">
   <summary>塾内平均を見る</summary>
   <div class="average-controls">
     <label for="average-school">学校<select id="average-school"></select></label>
